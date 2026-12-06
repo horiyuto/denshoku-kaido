@@ -1,0 +1,313 @@
+import { PARTS, CARGO, STAGES, decoScore, titleFor } from './data.js';
+import { yen, fmtClock } from './hud.js';
+import { YEN_PER_BP, formatBP, cargoLamps } from './battle.js';
+
+const h = (tag, cls, parent, html) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const stars = (n, max = 5) => '★'.repeat(n) + '☆'.repeat(max - n);
+
+export class Menus {
+  constructor(root, sfx) {
+    this.root = root;
+    this.sfx = sfx || (() => {});
+    this.cur = null;
+  }
+
+  _screen(cls) {
+    this.hide();
+    const s = h('div', 'screen ' + cls, this.root);
+    this.cur = s;
+    this.root.style.display = 'block';
+    return s;
+  }
+
+  hide() {
+    if (this.cur) this.cur.remove();
+    this.cur = null;
+    this.root.style.display = 'none';
+    if (this._key) { window.removeEventListener('keydown', this._key); this._key = null; }
+  }
+
+  _onKey(fn) {
+    if (this._key) window.removeEventListener('keydown', this._key);
+    this._key = (e) => fn(e);
+    window.addEventListener('keydown', this._key);
+  }
+
+  _btn(parent, label, fn, cls = '') {
+    const b = h('button', 'btn ' + cls, parent, label);
+    b.addEventListener('click', (e) => { e.stopPropagation(); this.sfx('ui'); fn(); });
+    return b;
+  }
+
+  // ---- タイトル ----
+  title({ hasSave, saveInfo, defaultName }, { onNew, onContinue }) {
+    const s = this._screen('title');
+    const box = h('div', 'title-box', s);
+    h('div', 'title-sub', box, '― 夜の高速を駆ける一対一の街道勝負 ―');
+    h('h1', 'title-logo', box, '電飾街道<span>夜を往く鋼の灯</span>');
+    const form = h('div', 'title-form', box);
+    h('label', '', form, '愛車の名前');
+    const inp = h('input', 'name-input', form);
+    inp.maxLength = 6; inp.value = defaultName; inp.placeholder = '北斗丸';
+    inp.addEventListener('keydown', (e) => e.stopPropagation());
+    const row = h('div', 'title-btns', box);
+    const start = () => onNew((inp.value || '北斗丸').trim().slice(0, 6) || '北斗丸');
+    this._btn(row, 'はじめから', start, 'primary');
+    if (hasSave) {
+      const b = this._btn(row, 'つづきから', onContinue);
+      h('div', 'save-info', b, esc(saveInfo));
+    }
+    h('div', 'title-help', box,
+      '<b>街道勝負</b>　自動アクセル。ブレーキを離すと再加速。左右は1回で合図、同じ方向をもう1回で車線変更。逆方向で取り消し。<br>' +
+      'ホーンは前の一般車に加速を促し、外線マイクは車線を譲るよう呼びかけます。無視する車もいます。<br>' +
+      '<span class="touch-help">両手で同時に操作できます。横向きがおすすめ。Ⅱ で一時停止・設定。</span>' +
+      '<span class="desktop-help">↑ 加速　↓ ブレーキ　H ホーン　B 外線マイク　C 視点　Esc ポーズ・設定　K ハンドル　V ミラー<br>' +
+      'パッド：十字キーで車線、左ボタンでブレーキ、右肩でホーン、右トリガーで外線マイク。</span>');
+    h('div', 'title-note', s, 'この作品は往年のトラック・ゲームへのオマージュとして制作したオリジナル作品です。登場する人物・団体・楽曲はすべて架空のものです。');
+    if (matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => inp.focus(), 50);
+    this._onKey((e) => { if (e.key === 'Enter') start(); });
+  }
+
+  // ---- 物語 ----
+  story(stageIdx, name, st, onDone) {
+    const s = this._screen('story');
+    h('div', 'story-stage', s, `第${stageIdx + 1}${st.classic ? '戦' : '便'}`);
+    h('div', 'story-route', s, `${st.from} → ${st.to}`);
+    h('div', 'story-road', s, `${st.road}　約${st.realKm}km　${st.weather === 'rain' ? '雨' : '晴れ'}　${fmtClock(st.start)}発`);
+    const txt = h('div', 'story-text', s);
+    const full = st.story.replace('{name}', name);
+    let i = 0;
+    const tm = setInterval(() => {
+      i++;
+      txt.innerHTML = esc(full.slice(0, i)).replace(/\n/g, '<br>');
+      if (i >= full.length) clearInterval(tm);
+    }, 55);
+    const hint = h('div', 'story-hint', s, 'タップ / クリック / Enter で進む');
+    const go = () => {
+      if (i < full.length) { i = full.length - 1; return; }
+      clearInterval(tm); onDone();
+    };
+    s.addEventListener('click', go);
+    this._onKey((e) => { if (e.key === 'Enter' || e.key === ' ') go(); });
+    void hint;
+  }
+
+  // ---- ガレージ ----
+  garage(state, { onPreview, onBuy, onEquip, onDepart, onMode, onRepair, onSave, onTitle }) {
+    const s = this._screen('garage');
+    const panel = h('div', 'garage-panel', s);
+    const head = h('div', 'garage-head', panel);
+    const tabs = h('div', 'garage-tabs', panel);
+    const list = h('div', 'garage-list', panel);
+    const foot = h('div', 'garage-foot', panel);
+    const info = h('div', 'garage-info', s);
+    const classic = state.settings.classic;
+    const price = classic ? (v) => formatBP(Math.floor(v / YEN_PER_BP)) : yen;
+    let tab = 0;
+    const rerender = () => {
+      const deco = decoScore(state.config);
+      head.innerHTML = `<div class="g-title">ガレージ・${classic ? '街道勝負' : '配送'}</div>
+        <div class="g-money">${price(state.money)}</div>
+        <div class="g-stats">電飾度 <b>${deco}</b>　名声 <b>${state.fame}</b>　称号「${titleFor(state.fame)}」</div>`;
+      tabs.innerHTML = '';
+      PARTS.forEach((p, i) => {
+        const t = h('div', 'tab' + (i === tab ? ' on' : ''), tabs, p.name);
+        t.addEventListener('click', () => { tab = i; this.sfx('ui'); rerender(); });
+      });
+      list.innerHTML = '';
+      const part = PARTS[tab];
+      const owned = state.owned[part.key] || [0];
+      part.options.forEach((opt, oi) => {
+        const isOwned = owned.includes(oi);
+        const eq = state.config[part.key] === oi;
+        const row = h('div', 'part' + (eq ? ' equipped' : ''), list);
+        h('div', 'p-name', row, esc(opt.name) + (opt.desc ? `<small>${esc(opt.desc)}</small>` : ''));
+        h('div', 'p-deco', row, `電飾度 +${opt.deco}`);
+        const act = h('div', 'p-act', row);
+        if (eq) h('span', 'p-tag', act, '装着中');
+        else if (isOwned) this._btn(act, '装着', () => { onEquip(part.key, oi); rerender(); });
+        else {
+          const b = this._btn(act, price(opt.price) + ' で購入', () => { if (onBuy(part.key, oi)) rerender(); }, 'buy');
+          if (state.money < opt.price) b.disabled = true;
+        }
+        row.addEventListener('mouseenter', () => onPreview(part.key, oi));
+        row.addEventListener('mouseleave', () => onPreview(null));
+      });
+      foot.innerHTML = '';
+      if (!classic && state.damage > 0.5) {
+        const cost = Math.round(state.damage) * 8000;
+        const b = this._btn(foot, `修理 ${yen(cost)}（車体 ${Math.round(100 - state.damage)}%）`, () => { onRepair(); rerender(); });
+        if (state.money < cost) b.disabled = true;
+      }
+      this._btn(foot, '保存', () => { onSave(); this.toast('保存しました'); });
+      this._btn(foot, 'タイトルへ', onTitle);
+      this._btn(foot, classic ? '配送モードへ' : '街道勝負へ', onMode);
+      this._btn(foot, classic ? '対戦相手を見る ▶' : '仕事を選ぶ ▶', onDepart, 'primary');
+    };
+    info.innerHTML = 'ドラッグで回転・ホイールで拡大　部品にカーソルを合わせると試着できます';
+    rerender();
+    this.refreshGarage = rerender;
+    this._onKey((e) => {
+      if (e.key === 'ArrowRight') { tab = (tab + 1) % PARTS.length; rerender(); }
+      if (e.key === 'ArrowLeft') { tab = (tab + PARTS.length - 1) % PARTS.length; rerender(); }
+    });
+  }
+
+  toast(text) {
+    const t = h('div', 'toast', this.root, esc(text));
+    setTimeout(() => t.remove(), 1600);
+  }
+
+  // ---- 仕事選択 ----
+  jobs(stageIdx, offers, state, { onPick, onBack }) {
+    const st = STAGES[stageIdx];
+    const s = this._screen('jobs');
+    h('div', 'jobs-head', s, `<b>配車センター</b>　${st.from} → ${st.to}（${st.road}・約${st.realKm}km）`);
+    const wrap = h('div', 'jobs-list', s);
+    offers.forEach((o) => {
+      const c = CARGO[o.cargo];
+      const card = h('div', 'job', wrap);
+      h('div', 'j-name', card, esc(c.name));
+      h('div', 'j-mass', card, `重量 ${(c.mass / 1000).toFixed(1)}t`);
+      h('div', 'j-frag', card, `割れ物度 <span>${stars(Math.min(5, Math.max(1, Math.round(c.fragile * 3))))}</span>`);
+      h('div', 'j-rush', card, `急ぎ度 <span>${stars(Math.min(5, Math.max(1, Math.round((c.rush - 0.7) * 9))))}</span>`);
+      h('div', 'j-pay', card, `運賃 <b>${yen(o.pay)}</b>`);
+      h('div', 'j-dead', card, `到着期限 ${fmtClock(o.deadline)}`);
+      h('div', 'j-note', card, esc(c.note));
+      card.addEventListener('click', () => { this.sfx('ui'); onPick(o); });
+    });
+    const foot = h('div', 'jobs-foot', s);
+    this._btn(foot, '◀ ガレージへ戻る', onBack);
+    if (state.rivalDef) h('div', 'jobs-rival', s, `今夜の相手：<b>${esc(state.rivalDef.name)}</b>（${esc(state.rivalDef.truck)}）`);
+  }
+
+  // ---- 対戦前 ----
+  challenge(stage, rival, onStart, onBack) {
+    const s = this._screen('jobs');
+    const box = h('div', 'result-box', s);
+    h('h2', '', box, `${esc(stage.road)}　街道勝負`);
+    h('div', 'r-time', box, `${esc(stage.from)} → ${esc(stage.to)}`);
+    h('div', 'r-rival win', box, `対戦相手　<b>${esc(rival.name)}「${esc(rival.truck)}」</b>`);
+    h('div', '', box, '先にゴールした方が勝ち。ライバルの真後ろにつくと加速が伸びます。');
+    h('div', '', box, '積荷は5灯。消灯1つにつき −200 BP、全損するとその場で敗北。');
+    h('div', 'r-money', box, `無傷で勝利：${formatBP(stage.prize)}`);
+    this._btn(box, '勝負開始 ▶', onStart, 'primary');
+    this._btn(box, 'ガレージへ', onBack);
+    this._onKey((e) => { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') onStart(); });
+  }
+
+  // ---- ポーズ ----
+  pause(settings, { onResume, onSetting, onRetire, onTitle }) {
+    const s = this._screen('pause');
+    const box = h('div', 'pause-box', s);
+    h('h2', '', box, 'ポーズ');
+    this._btn(box, '再開', onResume, 'primary');
+    const opt = h('div', 'pause-opts', box);
+    const toggle = (label, key, fmt) => {
+      const r = h('div', 'opt', opt);
+      h('span', '', r, label);
+      const b = this._btn(r, fmt(settings[key]), () => { onSetting(key); b.textContent = fmt(settings[key]); });
+    };
+    if (settings.classic) {
+      toggle('アクセル', 'autoThrottle', (v) => v ? '自動（ブレーキ優先）' : '手動');
+      toggle('ハンドル', 'simpleSteer', (v) => v ? 'シンプル（合図 → 車線変更）' : '手動');
+    } else {
+      toggle('ハンドル', 'autoSteer', (v) => (v ? 'オート（←→で車線変更）' : '手動'));
+      toggle('変速', 'auto', (v) => (v ? 'オートマ (AT)' : 'マニュアル (MT)'));
+      h('small', '', box, 'Space 排気ブレーキ　T AT/MT　Q/E シフト　R レッカー');
+    }
+    toggle('画質', 'quality', (v) => ['低', '中', '高'][v]);
+    toggle('音量', 'volume', (v) => `${Math.round(v * 100)}%`);
+    toggle('ミラー', 'mirror', (v) => (v ? '表示' : '非表示'));
+    this._btn(box, settings.classic ? 'この勝負をやり直す' : 'この便をやり直す', onRetire);
+    this._btn(box, 'タイトルへ戻る', onTitle);
+    this._onKey((e) => { if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') onResume(); });
+  }
+
+  // ---- 結果 ----
+  battleResult(stage, raw, award, money, { onNext, onGarage }) {
+    const won = raw.outcome === 'win';
+    const s = this._screen('result');
+    const box = h('div', 'result-box', s);
+    h('h2', '', box, won ? '一着・勝利！' : '勝負あり・敗北');
+    const lamps = cargoLamps(raw.cargoHealth);
+    h('div', 'r-rival ' + (won ? 'win' : 'lose'), box,
+      { win: `${esc(raw.rivalName)}より先に到着`, rival: `${esc(raw.rivalName)}が先に到着`, cargo: '積荷全損', time: '制限時間終了' }[raw.outcome]);
+    h('div', 'r-time', box, `積荷 ${'●'.repeat(lamps)}${'○'.repeat(5 - lamps)}　${lamps} / 5`);
+    if (won) h('div', 'r-time', box, `勝利報酬 ${formatBP(stage.prize)}　荷傷み −${formatBP((5 - lamps) * 200)}`);
+    h('div', 'r-money', box, `獲得 ${formatBP(award)}　／　所持 ${formatBP(Math.floor(money / YEN_PER_BP))}`);
+    this._btn(box, won ? '次へ ▶' : '同じ相手と再戦 ▶', onNext, 'primary');
+    if (!won) this._btn(box, 'ガレージへ', onGarage);
+    this._onKey((e) => { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') onNext(); });
+  }
+
+  result(r, { onNext }) {
+    const s = this._screen('result');
+    const box = h('div', 'result-box', s);
+    h('h2', '', box, r.arrived ? `${esc(r.to)} 到着` : '配送中止');
+    h('div', 'r-time', box, `到着 ${fmtClock(r.clock)}（期限 ${fmtClock(r.deadline)}）${r.late > 0 ? `<span class="late">${Math.ceil(r.late)}分遅れ</span>` : '<span class="ok">期限内</span>'}`);
+    const tbl = h('table', 'r-table', box);
+    const row = (k, v, cls = '') => {
+      const tr = h('tr', cls, tbl);
+      h('td', '', tr, k); h('td', 'num', tr, v);
+    };
+    row(`運賃（${esc(r.cargo)}）`, yen(r.base));
+    row('時間評価', `×${r.timeF.toFixed(2)}`);
+    row(`荷物の状態 ${Math.round(r.health)}%`, `×${r.healthF.toFixed(2)}`);
+    if (r.rivalBonus) row('ライバル勝利ボーナス', '+' + yen(r.rivalBonus), 'plus');
+    row('燃料代', '−' + yen(r.fuel), 'minus');
+    if (r.fines) row(`反則金（${r.finesN}件）`, '−' + yen(r.fines), 'minus');
+    if (r.tow) row('レッカー代', '−' + yen(r.tow), 'minus');
+    row('収支', (r.total >= 0 ? '+' : '−') + yen(Math.abs(r.total)), 'total');
+    h('div', 'r-money', box, `所持金 ${yen(r.money)}　車体 ${Math.round(100 - r.damage)}%`);
+    h('div', 'r-fame', box, `名声 +${r.fameGain}　→ ${r.fame}　称号「${esc(r.title)}」${r.newTitle ? '<span class="new">昇格！</span>' : ''}`);
+    if (r.rivalName) {
+      const rb = h('div', 'r-rival ' + (r.rivalWin ? 'win' : 'lose'), box);
+      h('div', 'rr-head', rb, r.rivalWin ? `${esc(r.rivalName)} に勝利！` : `${esc(r.rivalName)} に敗北…`);
+      h('div', 'rr-line', rb, `「${esc(r.rivalLine)}」`);
+    }
+    this._btn(box, '次へ ▶', onNext, 'primary');
+    this._onKey((e) => { if (e.key === 'Enter') onNext(); });
+  }
+
+  // ---- エンディング ----
+  ending(state, { onTitle }) {
+    const s = this._screen('ending');
+    const t = titleFor(state.fame);
+    const legend = t === '街道の伝説';
+    const lines = [
+      '博多の港に朝日が昇る。',
+      `北の港町を出た「${state.name}」は、ついに西の果てへ辿り着いた。`,
+      legend ? '電飾の灯りは街道に語り継がれ、人はその名を「伝説」と呼んだ。' : '伝説への道は、まだ続いている。',
+      '親方、見ていてくれたか。',
+    ];
+    const box = h('div', 'ending-box', s);
+    lines.forEach((l, i) => {
+      const p = h('p', '', box, esc(l));
+      p.style.animationDelay = i * 1.6 + 's';
+    });
+    const st = h('div', 'ending-stats', box);
+    st.style.animationDelay = lines.length * 1.6 + 's';
+    const funds = state.settings.classic ? formatBP(Math.floor(state.money / YEN_PER_BP)) : yen(state.money);
+    st.innerHTML = `称号「${esc(t)}」　名声 ${state.fame}<br>所持金 ${funds}　電飾度 ${decoScore(state.config)}<br>ライバル勝利 ${state.wins.filter(Boolean).length} / ${STAGES.length}`;
+    const b = this._btn(box, 'タイトルへ', onTitle, 'primary');
+    b.style.animationDelay = (lines.length + 1) * 1.6 + 's';
+    b.classList.add('fadein');
+  }
+
+  // ---- 横転など ----
+  confirm(text, yes, no) {
+    const s = this._screen('pause');
+    const box = h('div', 'pause-box', s);
+    h('p', '', box, esc(text));
+    this._btn(box, 'はい', yes, 'primary');
+    this._btn(box, 'いいえ', no);
+  }
+}

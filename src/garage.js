@@ -1,0 +1,143 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { buildDecoTruck } from './truckModel.js';
+import { makeSky } from './env.js';
+import { makeTextPlate } from './textures.js';
+
+// 夜のドライブイン（ガレージ・タイトル背景）
+export class Garage {
+  constructor(gfx, assets) {
+    this.gfx = gfx; this.assets = assets;
+    const M = assets.mat, G = assets.geo;
+    const scene = (this.scene = new THREE.Scene());
+    scene.userData.exposure = 1.5;
+    scene.fog = new THREE.FogExp2(0x05070c, 0.012);
+    this.sky = makeSky(false);
+    scene.add(this.sky);
+    scene.add(new THREE.HemisphereLight(0x2a3650, 0x0a0806, 0.35));
+    const moon = new THREE.DirectionalLight(0x8fa8d8, 0.3);
+    moon.position.set(30, 40, -50);
+    scene.add(moon);
+
+    // 濡れたアスファルト（映り込み）
+    const w = Math.round(gfx.w * 0.5), h = Math.round(gfx.h * 0.5);
+    this.mirror = new Reflector(new THREE.PlaneGeometry(220, 220), { textureWidth: w, textureHeight: h, color: 0x6a6a6a, clipBias: 0.003 });
+    this.mirror.rotation.x = -Math.PI / 2;
+    scene.add(this.mirror);
+    const gt = assets.tex.ground.clone();
+    gt.repeat.set(40, 40); gt.needsUpdate = true;
+    this.ownTex = [gt];
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x232326, map: gt, roughness: 0.75, transparent: true, opacity: 0.8 }));
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = 0.01;
+    scene.add(floor);
+    const lineMat = new THREE.MeshStandardMaterial({ color: 0xbfbfb8, roughness: 0.7, transparent: true, opacity: 0.75 });
+    for (let i = -2; i <= 2; i++) {
+      const l = new THREE.Mesh(G.plane, lineMat);
+      l.rotation.x = -Math.PI / 2;
+      l.position.set(i * 4.2 + 2.1, 0.02, 0);
+      l.scale.set(0.15, 15, 1);
+      scene.add(l);
+    }
+
+    // 街灯
+    for (const [x, z] of [[-12, -10], [12, -12], [-14, 14], [14, 12]]) {
+      const pole = new THREE.Mesh(G.cyl, M.pole);
+      pole.scale.set(0.22, 9, 0.22); pole.position.set(x, 4.5, z);
+      const arm = new THREE.Mesh(G.box, M.pole);
+      arm.scale.set(2.4, 0.15, 0.2); arm.position.set(x - Math.sign(x) * 1.1, 9, z);
+      const head = new THREE.Mesh(G.box, M.sodium);
+      head.scale.set(0.8, 0.12, 0.35); head.position.set(x - Math.sign(x) * 2.1, 8.9, z);
+      const L = new THREE.PointLight(0xff9a40, 420, 60, 2);
+      L.position.set(x - Math.sign(x) * 2.1, 8.5, z);
+      scene.add(pole, arm, head, L);
+    }
+    // ショーアップ用スポット
+    for (const s of [-1, 1]) {
+      const sp = new THREE.SpotLight(0xdde6ff, 660, 60, 0.42, 0.6, 1.6);
+      sp.position.set(s * 10, 12, s * 8 + 4);
+      sp.target.position.set(0, 1.5, 0);
+      scene.add(sp, sp.target);
+    }
+
+    // ドライブインの建物
+    const bld = new THREE.Group();
+    const wall = new THREE.Mesh(G.box, M.houseWall);
+    wall.scale.set(34, 7, 10); wall.position.set(0, 3.5, -30);
+    const glass = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.85, 0.6).multiplyScalar(1.4) }));
+    glass.scale.set(26, 3, 1); glass.position.set(0, 2.2, -24.94);
+    const roof = new THREE.Mesh(G.box, M.roofTile);
+    roof.scale.set(36, 0.5, 12); roof.position.set(0, 7.2, -29.5);
+    const signTex = makeTextPlate('ドライブイン　電飾亭', { w: 1024, h: 160, bg: '#050505', fg: '#ff2a6a', size: 0.66 });
+    this.ownTex.push(signTex);
+    const sign = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: signTex, color: new THREE.Color(2.4, 2.4, 2.4) }));
+    sign.scale.set(16, 2.5, 1); sign.position.set(0, 9.0, -24.6);
+    const signBox = new THREE.Mesh(G.box, M.darkMetal);
+    signBox.scale.set(16.6, 3, 0.5); signBox.position.set(0, 9.0, -24.9);
+    bld.add(wall, glass, roof, signBox, sign);
+    for (let i = 0; i < 5; i++) {
+      const vm = new THREE.Mesh(G.box, M.vendingBody);
+      vm.scale.set(1.1, 1.85, 0.8); vm.position.set(13 + i * 1.2, 0.93, -24.4);
+      const face = new THREE.Mesh(G.plane, M.vending);
+      face.scale.set(0.9, 1.2, 1); face.position.set(13 + i * 1.2, 1.15, -23.99);
+      bld.add(vm, face);
+    }
+    scene.add(bld);
+    // 遠景の山並み
+    const hill = new THREE.Mesh(new THREE.CylinderGeometry(400, 400, 60, 48, 1, true), new THREE.MeshBasicMaterial({ color: 0x020305, side: THREE.BackSide, fog: false }));
+    hill.position.y = 10;
+    scene.add(hill);
+
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 4000);
+    this.camera.position.set(14, 4.5, -14);
+    this.controls = new OrbitControls(this.camera, gfx.renderer.domElement);
+    this.controls.target.set(0, 2.0, 0);
+    this.controls.enableDamping = true;
+    this.controls.enablePan = false;
+    this.controls.minDistance = 9; this.controls.maxDistance = 32;
+    this.controls.maxPolarAngle = 1.48;
+    this.controls.autoRotate = true;
+    this.controls.autoRotateSpeed = 0.5;
+    this.controls.enabled = false;
+    this.truck = null; this.key = '';
+    this.time = 0;
+    this.pending = null;
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.controls.enabled = mode === 'garage';
+    this.controls.autoRotateSpeed = mode === 'garage' ? 0.35 : 0.6;
+    if (mode === 'title') { this.camera.position.set(11, 1.6, -13); this.controls.target.set(0, 2.4, 0); }
+  }
+
+  show(cfg, name) {
+    const key = JSON.stringify(cfg) + name;
+    if (key === this.key) return;
+    this.key = key;
+    clearTimeout(this.pending);
+    this.pending = setTimeout(() => this._build(cfg, name), this.truck ? 60 : 0);
+  }
+
+  _build(cfg, name) {
+    if (this.truck) this.truck.dispose();
+    this.truck = buildDecoTruck(cfg, this.assets, { name });
+    this.truck.group.rotation.y = 0.5;
+    this.scene.add(this.truck.group);
+  }
+
+  update(dt) {
+    this.time += dt;
+    this.controls.update(dt);
+    this.sky.position.copy(this.camera.position);
+    if (this.truck) this.truck.update(dt, { v: 0, steer: 0, brake: 0, lights: true, deco: true, time: this.time });
+  }
+
+  render() {
+    const g = this.gfx;
+    this.mirror.visible = g.quality > 0;
+    if (this.camera.aspect !== g.w / g.h) { this.camera.aspect = g.w / g.h; this.camera.updateProjectionMatrix(); }
+    g.render(this.scene, this.camera);
+  }
+}
