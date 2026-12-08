@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { buildDecoTruck } from './truckModel.js';
-import { makeSky } from './env.js';
+import { driveLighting, makeSky } from './env.js';
 import { makeTextPlate } from './textures.js';
 
 // 夜のドライブイン（ガレージ・タイトル背景）
@@ -13,7 +13,7 @@ export class Garage {
     const scene = (this.scene = new THREE.Scene());
     scene.userData.exposure = 1.5;
     scene.fog = new THREE.FogExp2(0x05070c, 0.012);
-    this.sky = makeSky(false);
+    this.sky = makeSky(driveLighting('night', false));
     scene.add(this.sky);
     scene.add(new THREE.HemisphereLight(0x2a3650, 0x0a0806, 0.35));
     const moon = new THREE.DirectionalLight(0x8fa8d8, 0.3);

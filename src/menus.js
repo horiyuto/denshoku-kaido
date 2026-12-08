@@ -1,4 +1,4 @@
-import { PARTS, CARGO, STAGES, decoScore, titleFor } from './data.js';
+import { PARTS, CARGO, STAGES, PERIOD_NAMES, departurePeriod, decoScore, titleFor } from './data.js';
 import { yen, fmtClock } from './hud.js';
 import { YEN_PER_BP, formatBP, cargoLamps } from './battle.js';
 
@@ -11,6 +11,7 @@ const h = (tag, cls, parent, html) => {
 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const stars = (n, max = 5) => '★'.repeat(n) + '☆'.repeat(max - n);
+const departure = (stage) => `${PERIOD_NAMES[departurePeriod(stage.start)]}・${fmtClock(stage.start)}発`;
 
 export class Menus {
   constructor(root, sfx) {
@@ -50,7 +51,7 @@ export class Menus {
   title({ hasSave, saveInfo, defaultName }, { onNew, onContinue }) {
     const s = this._screen('title');
     const box = h('div', 'title-box', s);
-    h('div', 'title-sub', box, '― 夜の高速を駆ける一対一の街道勝負 ―');
+    h('div', 'title-sub', box, '― 列島の高速を駆ける一対一の街道勝負 ―');
     h('h1', 'title-logo', box, '電飾街道<span>夜を往く鋼の灯</span>');
     const form = h('div', 'title-form', box);
     h('label', '', form, '愛車の名前');
@@ -80,7 +81,7 @@ export class Menus {
     const s = this._screen('story');
     h('div', 'story-stage', s, `第${stageIdx + 1}${st.classic ? '戦' : '便'}`);
     h('div', 'story-route', s, `${st.from} → ${st.to}`);
-    h('div', 'story-road', s, `${st.road}　約${st.realKm}km　${st.weather === 'rain' ? '雨' : '晴れ'}　${fmtClock(st.start)}発`);
+    h('div', 'story-road', s, `${st.road}　約${st.realKm}km　${st.weather === 'rain' ? '雨' : '晴れ'}　${departure(st)}`);
     const txt = h('div', 'story-text', s);
     const full = st.story.replace('{name}', name);
     let i = 0;
@@ -169,7 +170,7 @@ export class Menus {
   jobs(stageIdx, offers, state, { onPick, onBack }) {
     const st = STAGES[stageIdx];
     const s = this._screen('jobs');
-    h('div', 'jobs-head', s, `<b>配車センター</b>　${st.from} → ${st.to}（${st.road}・約${st.realKm}km）`);
+    h('div', 'jobs-head', s, `<b>配車センター</b>　${st.from} → ${st.to}（${st.road}・約${st.realKm}km）　${departure(st)}`);
     const wrap = h('div', 'jobs-list', s);
     offers.forEach((o) => {
       const c = CARGO[o.cargo];
@@ -185,7 +186,7 @@ export class Menus {
     });
     const foot = h('div', 'jobs-foot', s);
     this._btn(foot, '◀ ガレージへ戻る', onBack);
-    if (state.rivalDef) h('div', 'jobs-rival', s, `今夜の相手：<b>${esc(state.rivalDef.name)}</b>（${esc(state.rivalDef.truck)}）`);
+    if (state.rivalDef) h('div', 'jobs-rival', s, `今回の相手：<b>${esc(state.rivalDef.name)}</b>（${esc(state.rivalDef.truck)}）`);
   }
 
   // ---- 対戦前 ----
@@ -193,7 +194,7 @@ export class Menus {
     const s = this._screen('jobs');
     const box = h('div', 'result-box', s);
     h('h2', '', box, `${esc(stage.road)}　街道勝負`);
-    h('div', 'r-time', box, `${esc(stage.from)} → ${esc(stage.to)}`);
+    h('div', 'r-time', box, `${esc(stage.from)} → ${esc(stage.to)}　${departure(stage)}`);
     h('div', 'r-rival win', box, `対戦相手　<b>${esc(rival.name)}「${esc(rival.truck)}」</b>`);
     h('div', '', box, '先にゴールした方が勝ち。ライバルの真後ろにつくと加速が伸びます。');
     h('div', '', box, '積荷は5灯。消灯1つにつき −200 BP、全損するとその場で敗北。');

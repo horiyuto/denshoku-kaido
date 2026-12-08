@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mulberry32, rand, pick, clamp, lerp, fbm2 } from './rng.js';
 import { makeGuideSign, makeTextPlate } from './textures.js';
+import { departurePeriod } from './data.js';
 
 export const DS = 2;
 export const RAIL = 8.6;
@@ -59,6 +60,7 @@ export class Road {
     this.stage = stage; this.a = assets; this.scene = scene;
     this.seed = stage.seed;
     this.wet = stage.weather === 'rain';
+    this.period = departurePeriod(stage.start);
     const r = mulberry32(stage.seed);
     this.zones = [];
     let s = 0;
@@ -177,12 +179,12 @@ export class Road {
         let k = 0;
         for (let s = z.s0 + 12; s < z.s1 - 5; s += spacing / 2, k++) {
           const side = k % 2 ? 1 : -1;
-          this.lamps.push({ s, side, kind, dyn: true, d: side * 9.5, h: 9.6, pole: true });
+          this.lamps.push({ s, side, kind, dyn: this.period !== 'day', d: side * 9.5, h: 9.6, pole: true });
         }
       } else if (z.type === 'rural' || z.type === 'coast') {
         for (let s = z.s0 + rand(r, 80, 300); s < z.s1 - 20; s += rand(r, 250, 480)) {
           const side = r() < 0.5 ? -1 : 1;
-          this.lamps.push({ s, side, kind: 'sodium', dyn: true, d: side * 9.5, h: 9.6, pole: true });
+          this.lamps.push({ s, side, kind: 'sodium', dyn: this.period !== 'day', d: side * 9.5, h: 9.6, pole: true });
         }
       }
     }
@@ -245,6 +247,7 @@ export class Road {
     return this.zones[this.ZI[i]];
   }
   limitAt(s) { return this.zoneAt(s).def.limit; }
+  headlightsOn(zone) { return this.period !== 'day' || this.wet || zone.type === 'tunnel'; }
 
   info(s, out = {}) {
     let f = s / DS;
@@ -603,8 +606,9 @@ export class Road {
       const side = l.side;
       bag.add('pole', G.cyl, this._mat(l.s, l.d, l.h / 2, 0, 0.22, l.h, 0.22));
       bag.add('pole', G.box, this._mat(l.s, (l.d + l.headD) / 2 + side * 0.2, l.h + 0.1, 0, 2.9, 0.12, 0.14));
-      bag.add(l.kind === 'white' ? 'whiteLamp' : 'sodium', G.box, this._mat(l.s, l.headD, l.h - 0.05, 0, 0.75, 0.16, 0.34));
-      pools.push([l.s, l.headD, l.kind]);
+      const lamp = !l.dyn ? 'pole' : l.kind === 'white' ? 'whiteLamp' : 'sodium';
+      bag.add(lamp, G.box, this._mat(l.s, l.headD, l.h - 0.05, 0, 0.75, 0.16, 0.34));
+      if (l.dyn) pools.push([l.s, l.headD, l.kind]);
     }
     if (pools.length) {
       for (const kind of ['sodium', 'white']) {

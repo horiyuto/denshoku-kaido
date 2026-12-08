@@ -1,6 +1,12 @@
 // すべてオリジナルの設定・人物・台詞です。
 
 export const CLOCK_SCALE = 30; // 実時間1秒 = ゲーム内30秒
+export const PERIOD_NAMES = { day: '昼', dusk: '夕方', night: '夜' };
+export function departurePeriod(start) {
+  if (start >= 6 * 60 && start < 16 * 60) return 'day';
+  if (start >= 16 * 60 && start < 19 * 60) return 'dusk';
+  return 'night';
+}
 
 export const PAINTS = [
   { name: '純白', color: 0xf0f0ec, metal: 0.25 },
@@ -223,13 +229,13 @@ export const RIVALS = [
 // 区間定義（長さはメートル）
 export const STAGES = [
   {
-    from: '青森', to: '盛岡', road: '国道4号', realKm: 180, start: 21 * 60 + 30, weather: 'clear', seed: 1101, rival: 0,
+    from: '青森', to: '盛岡', road: '国道4号', realKm: 180, start: 10 * 60 + 30, weather: 'clear', seed: 1101, rival: 0,
     zones: [['town', 600], ['rural', 1300], ['mountain', 900], ['tunnel', 450], ['mountain', 900], ['rural', 1000], ['town', 500]],
     towns: ['浅虫', '野辺地', '十和田', '三戸', '二戸', '盛岡'],
     story: '亡き親方から譲り受けた一台のトラック。名前は「{name}」。\n北の港町から、伝説への旅が始まる。',
   },
   {
-    from: '盛岡', to: '仙台', road: '国道4号', realKm: 185, start: 22 * 60, weather: 'clear', seed: 2203, rival: 1,
+    from: '盛岡', to: '仙台', road: '国道4号', realKm: 185, start: 16 * 60 + 30, weather: 'clear', seed: 2203, rival: 1,
     zones: [['town', 500], ['bypass', 1600], ['rural', 1200], ['bridge', 380], ['rural', 1200], ['bypass', 1200], ['town', 500]],
     towns: ['花巻', '北上', '水沢', '一関', '古川', '仙台'],
     story: '盛岡で積み荷を替え、南へ。\n無線の向こうで、太い声が笑っている。',
@@ -241,13 +247,13 @@ export const STAGES = [
     story: '冷たい雨が路面を濡らす。\nワイパーの向こうに、紅い電飾がにじんで見えた。',
   },
   {
-    from: '東京', to: '名古屋', road: '国道1号', realKm: 350, start: 22 * 60 + 30, weather: 'clear', seed: 4409, rival: 3,
+    from: '東京', to: '名古屋', road: '国道1号', realKm: 350, start: 12 * 60, weather: 'clear', seed: 4409, rival: 3,
     zones: [['town', 600], ['coast', 1400], ['mountain', 1100], ['tunnel', 420], ['mountain', 900], ['coast', 1100], ['bypass', 1000], ['town', 500]],
     towns: ['横浜', '小田原', '箱根', '沼津', '静岡', '浜松', '名古屋'],
     story: '海沿いを抜け、険しい峠へ。\n重い荷を積んで下る坂は、ブレーキとの勝負だ。',
   },
   {
-    from: '名古屋', to: '大阪', road: '国道1号', realKm: 190, start: 23 * 60, weather: 'rain', seed: 5511, rival: 4,
+    from: '名古屋', to: '大阪', road: '国道1号', realKm: 190, start: 16 * 60, weather: 'rain', seed: 5511, rival: 4,
     zones: [['town', 500], ['rural', 1000], ['mountain', 1300], ['tunnel', 600], ['mountain', 900], ['bypass', 1300], ['town', 600]],
     towns: ['四日市', '亀山', '鈴鹿峠', '草津', '京都', '大阪'],
     story: '雨の峠に、雷のような排気音が響く。\n濡れた路面ではタイヤも頼りない。',

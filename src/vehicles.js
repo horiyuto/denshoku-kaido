@@ -31,6 +31,7 @@ function lampMats(assets) {
   if (!M.carHead) {
     sharedTruckGeo(assets);
     M.carHead = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 6.6, 5.8) });
+    M.carHeadOff = new THREE.MeshBasicMaterial({ color: 0x9ea6ad });
     M.carTail = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 0.03, 0.02) });
     M.carBrake = new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 0.12, 0.05) });
     M.carMarker = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 1.3, 0.15) });
@@ -177,7 +178,11 @@ class Car {
     this.len = tpl.L; this.wid = tpl.W; this.mass = this.def.mass; this.dir = dir;
     const g = (this.group = new THREE.Group());
     g.rotation.order = 'YXZ';
-    for (const s of tpl.statics) g.add(new THREE.Mesh(s.geo, s.mat));
+    for (const s of tpl.statics) {
+      const mesh = new THREE.Mesh(s.geo, s.mat);
+      if (s.mat === M.carHead) this.headMesh = mesh;
+      g.add(mesh);
+    }
     this.tailMesh = new THREE.Mesh(tpl.tailGeo, M.carTail);
     g.add(this.tailMesh);
     this.headSp = []; this.tailSp = [];
@@ -193,7 +198,7 @@ class Car {
       sp.scale.setScalar(0.9);
       g.add(sp); this.tailSp.push(sp);
     }
-    const pool = new THREE.Mesh(G.poolPlane, M.carPool);
+    const pool = this.headPool = new THREE.Mesh(G.poolPlane, M.carPool);
     pool.position.set(0, 0.06, -tpl.L / 2 - 10);
     pool.scale.set(6, 1, 18);
     g.add(pool);
@@ -504,7 +509,7 @@ export class Traffic {
     }
   }
 
-  render(time, deco) {
+  render(time) {
     const road = this.road, o = this.o;
     for (const c of this.cars) {
       road.info(c.s, o);
@@ -514,7 +519,10 @@ export class Traffic {
       const yaw = -(o.th + yawOff) + (c.dir < 0 ? PI : 0);
       c.group.rotation.set(Math.atan(o.grade) * c.dir, yaw, -o.bank * c.dir);
       const f = 1 + c.flash * 2.5 * (Math.sin(time * 18) > 0 ? 1 : 0.2);
-      for (const sp of c.headSp) sp.scale.setScalar(1.3 * f);
+      const on = road.headlightsOn(o.zone) || c.flash > 0;
+      c.headMesh.material = on ? this.assets.mat.carHead : this.assets.mat.carHeadOff;
+      c.headPool.visible = on;
+      for (const sp of c.headSp) { sp.visible = on; sp.scale.setScalar(1.3 * f); }
     }
   }
 
@@ -636,7 +644,7 @@ export class Rival {
     else if (behind) { this.ahead = false; this._was = 'behind'; }
   }
 
-  render(dt, time, deco) {
+  render(dt, time) {
     const road = this.road, o = road.info(this.s, this.o);
     road.point(this.s, this.d, 0, _v);
     const g = this.model.group;
@@ -645,7 +653,7 @@ export class Rival {
     g.rotation.set(Math.atan(o.grade), -(o.th + yawOff), -o.bank);
     this.model.body.rotation.z = this.roll;
     const steer = Math.atan(6.9 * o.k) + yawOff * 0.6;
-    this.model.update(dt, { v: this.v, steer, brake: this.brake, lights: true, deco: true, time, blink: Math.abs(this.target - this.d) > 0.4 ? Math.sign(this.target - this.d) : 0 });
+    this.model.update(dt, { v: this.v, steer, brake: this.brake, lights: road.headlightsOn(o.zone), deco: true, time, blink: Math.abs(this.target - this.d) > 0.4 ? Math.sign(this.target - this.d) : 0 });
   }
 
   dispose() { this.model.dispose(); }

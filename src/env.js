@@ -81,7 +81,37 @@ export class Gfx {
   }
 }
 
-// ---- 夜空 ----
+// 空の色はシェーダー用のリニアRGB、照明・霧の色はsRGB。
+export function driveLighting(period, rain) {
+  if (period === 'day') return {
+    zenith: rain ? [0.20, 0.26, 0.33] : [0.075, 0.32, 0.80],
+    horizon: rain ? [0.40, 0.45, 0.50] : [0.55, 0.75, 0.94],
+    glow: [0.13, 0.12, 0.08], glowAmount: rain ? 0 : 0.6, direction: [0.5, 0.78, -0.45],
+    stars: false, disk: rain ? 0 : 1, halo: [1, 0.88, 0.64],
+    hemiSky: 0xe2efff, ground: 0xa9a088, ambient: rain ? 1.2 : 1.65,
+    keyColor: 0xfff1d3, key: rain ? 0.45 : 2.6,
+    fog: rain ? 0xa8b5be : 0xc5dfef, density: rain ? 0.0043 : 0.0028,
+  };
+  if (period === 'dusk') return {
+    zenith: rain ? [0.065, 0.074, 0.12] : [0.085, 0.13, 0.32],
+    horizon: rain ? [0.40, 0.25, 0.24] : [0.83, 0.34, 0.16],
+    glow: [0.95, 0.32, 0.065], glowAmount: rain ? 0.12 : 0.65, direction: [-0.50, 0.12, -0.86],
+    stars: false, disk: rain ? 0 : 1, halo: [1.0, 0.45, 0.14],
+    hemiSky: 0xe4c5d0, ground: 0x886f66, ambient: rain ? 0.78 : 1.05,
+    keyColor: 0xffab72, key: rain ? 0.35 : 1.8,
+    fog: rain ? 0xae898a : 0xfab287, density: rain ? 0.0048 : 0.0030,
+  };
+  return {
+    zenith: rain ? [0.006, 0.007, 0.009] : [0.002, 0.004, 0.012],
+    horizon: rain ? [0.04, 0.04, 0.045] : [0.018, 0.024, 0.045],
+    glow: [0.12, 0.06, 0.025], glowAmount: rain ? 0.6 : 1, direction: [0.45, 0.3, -0.84],
+    stars: !rain, disk: rain ? 0 : 1, halo: [0.5, 0.58, 0.8],
+    hemiSky: 0x4a5c88, ground: 0x1c1610, ambient: rain ? 0.2 : 0.25,
+    keyColor: 0x8098c8, key: rain ? 0.05 : 0.2,
+    fog: rain ? 0x0b0c0f : 0x05070c, density: rain ? 0.0062 : 0.0026,
+  };
+}
+
 const SKY_VS = /* glsl */`
 varying vec3 vDir;
 void main() {
@@ -90,35 +120,36 @@ void main() {
   gl_Position = p.xyww;
 }`;
 const SKY_FS = /* glsl */`
-uniform vec3 uZenith, uHorizon, uGlow, uMoonDir;
-uniform float uMoon, uGlowAmt;
+uniform vec3 uZenith, uHorizon, uGlow, uDiskDir, uHalo;
+uniform float uDisk, uGlowAmt;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
   float h = clamp(d.y, -0.2, 1.0);
   vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.45));
   col += uGlow * uGlowAmt * exp(-max(h, 0.0) * 14.0);
-  float m = dot(d, normalize(uMoonDir));
-  col += vec3(1.0, 0.96, 0.86) * smoothstep(0.99955, 0.99975, m) * 6.0 * uMoon;
-  col += vec3(0.5, 0.58, 0.8) * pow(max(m, 0.0), 220.0) * 0.5 * uMoon;
-  col += vec3(0.25, 0.3, 0.45) * pow(max(m, 0.0), 12.0) * 0.05 * uMoon;
-  if (d.y < -0.02) col = mix(col, uHorizon * 0.35, smoothstep(-0.02, -0.12, d.y));
+  float m = dot(d, normalize(uDiskDir));
+  col += vec3(1.0, 0.96, 0.86) * smoothstep(0.99955, 0.99975, m) * 6.0 * uDisk;
+  col += uHalo * pow(max(m, 0.0), 220.0) * 0.5 * uDisk;
+  col += vec3(0.25, 0.3, 0.45) * pow(max(m, 0.0), 12.0) * 0.05 * uDisk;
+  if (d.y < -0.02) col = mix(col, uHorizon * 0.35, smoothstep(0.02, 0.12, -d.y));
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
-export function makeSky(rain) {
+export function makeSky(light) {
   const g = new THREE.Group();
   const mat = new THREE.ShaderMaterial({
     vertexShader: SKY_VS, fragmentShader: SKY_FS,
     uniforms: {
-      uZenith: { value: rain ? new THREE.Color(0.006, 0.007, 0.009) : new THREE.Color(0.002, 0.004, 0.012) },
-      uHorizon: { value: rain ? new THREE.Color(0.04, 0.04, 0.045) : new THREE.Color(0.018, 0.024, 0.045) },
-      uGlow: { value: new THREE.Color(0.12, 0.06, 0.025) },
-      uGlowAmt: { value: rain ? 0.6 : 1.0 },
-      uMoonDir: { value: new THREE.Vector3(0.45, 0.3, -0.84) },
-      uMoon: { value: rain ? 0 : 1 },
+      uZenith: { value: new THREE.Color(...light.zenith) },
+      uHorizon: { value: new THREE.Color(...light.horizon) },
+      uGlow: { value: new THREE.Color(...light.glow) },
+      uGlowAmt: { value: light.glowAmount },
+      uDiskDir: { value: new THREE.Vector3(...light.direction) },
+      uHalo: { value: new THREE.Color(...light.halo) },
+      uDisk: { value: light.disk },
     },
     side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
   });
@@ -126,7 +157,7 @@ export function makeSky(rain) {
   dome.renderOrder = -10;
   dome.frustumCulled = false;
   g.add(dome);
-  if (!rain) {
+  if (light.stars) {
     const r = mulberry32(77);
     const N = 1600, pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {

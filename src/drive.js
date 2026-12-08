@@ -3,7 +3,7 @@ import { Road, LANE } from './road.js';
 import { TruckPhysics, WB } from './physics.js';
 import { Traffic, Rival } from './vehicles.js';
 import { buildDecoTruck } from './truckModel.js';
-import { makeSky, Rain, Sparks, LampLights } from './env.js';
+import { driveLighting, makeSky, Rain, Sparks, LampLights } from './env.js';
 import { RIVALS, CLOCK_SCALE } from './data.js';
 import { clamp, lerp, smooth } from './rng.js';
 import { yen } from './hud.js';
@@ -33,18 +33,20 @@ export class Drive {
     this.steerSetting = this.classic ? 'simpleSteer' : 'autoSteer';
     const M = assets.mat;
     const scene = (this.scene = new THREE.Scene());
-    const wet = stage.weather === 'rain';
-    this.fogBase = wet ? 0.0062 : 0.0026;
-    scene.fog = new THREE.FogExp2(wet ? 0x0b0c0f : 0x05070c, this.fogBase);
-    this.sky = makeSky(wet);
-    scene.add(this.sky);
-    this.hemi = new THREE.HemisphereLight(0x4a5c88, 0x1c1610, wet ? 0.2 : 0.25);
-    this.moon = new THREE.DirectionalLight(0x8098c8, wet ? 0.05 : 0.2);
-    this.moon.position.set(300, 400, -700);
-    scene.add(this.hemi, this.moon, this.moon.target);
-    this.hemiBase = this.hemi.intensity; this.moonBase = this.moon.intensity;
-
     this.road = new Road(stage, assets, scene);
+    const wet = this.road.wet;
+    const light = this.light = driveLighting(this.road.period, wet);
+    scene.fog = new THREE.FogExp2(light.fog, light.density);
+    this.outdoorFog = scene.fog.color.clone();
+    this.tunnelFog = new THREE.Color(wet ? 0x0b0c0f : 0x05070c);
+    this.sky = makeSky(light);
+    scene.add(this.sky);
+    this.hemi = new THREE.HemisphereLight(light.hemiSky, light.ground, light.ambient);
+    this.keyLight = new THREE.DirectionalLight(light.keyColor, light.key);
+    if (this.road.period === 'night') this.keyLight.position.set(300, 400, -700);
+    else this.keyLight.position.set(...light.direction);
+    scene.add(this.hemi, this.keyLight, this.keyLight.target);
+
     this.road.update(20, 999);
     this.phys = this.classic ? new BattleTruck(this.road, cargo) : new TruckPhysics(this.road, cargo, { auto: state.settings.auto });
     if (!this.classic) this.phys.damage = state.damage || 0;
@@ -274,8 +276,8 @@ export class Drive {
 
     // ---- 描画用の状態 ----
     this._placeTruck(dt);
-    this.traffic.render(this.time, true);
-    if (this.rival) this.rival.render(dt, this.time, true);
+    this.traffic.render(this.time);
+    if (this.rival) this.rival.render(dt, this.time);
     this.sparks.update(dt);
     if (p.scrape > 0.6 && p.contactSide && Math.abs(p.v) > 3) {
       this.road.point(p.s, p.d + p.contactSide * 1.25, 0.45, _v);
@@ -292,9 +294,10 @@ export class Drive {
     // トンネル内は空の光を落とす
     const inTunnel = z.type === 'tunnel';
     const tf = (this.tunnelF = lerp(this.tunnelF ?? (inTunnel ? 1 : 0), inTunnel ? 1 : 0, Math.min(1, dt * 1.5)));
-    this.hemi.intensity = this.hemiBase * (1 - tf * 0.85);
-    this.moon.intensity = this.moonBase * (1 - tf);
-    this.scene.fog.density = this.fogBase * (1 - tf * 0.5);
+    this.hemi.intensity = this.light.ambient * (1 - tf * 0.85);
+    this.keyLight.intensity = this.light.key * (1 - tf);
+    this.scene.fog.density = this.light.density * (1 - tf * 0.5);
+    this.scene.fog.color.lerpColors(this.outdoorFog, this.tunnelFog, tf);
     this.lamps.update(dt, this.road, p.s);
 
     this._updateCamera(dt, !!a.cam);
@@ -431,7 +434,7 @@ export class Drive {
     this._blinkOn = blinkOn;
     this.truck.update(dt, {
       v: p.v, steer: p.delta, brake: Math.max(p.brakeIn, this.finished ? 1 : 0), reverse: p.gear < 0,
-      lights: true, deco: this.deco, highBeam: this.highBeam, time: this.time, blink,
+      lights: this.highBeam || this.road.headlightsOn(o.zone), deco: this.deco, highBeam: this.highBeam, time: this.time, blink,
     });
   }
 
