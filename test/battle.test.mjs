@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { BattleTruck, battleAward, cargoLamps, inDraft, raceOutcome, signalTap } from '../src/battle.js';
 import { LANE } from '../src/road.js';
 
+test('split bonuses stack with cargo deductions but are paid only on victory', () => {
+  assert.equal(battleAward(1200, 'win', 80, 2), 1200);
+  assert.equal(battleAward(1200, 'win', 100, 3), 1500);
+  for (const loss of ['rival', 'cargo', 'time']) assert.equal(battleAward(1200, loss, 100, 3), 0);
+});
+
 test('signalling does not move the truck; opposite cancels and a second matching tap commits', () => {
   const taps = (dirs) => dirs.reduce((s, dir) => signalTap(s.lane, s.signal, dir), { lane: 0, signal: 0 });
   assert.deepEqual(taps([1]), { lane: 0, signal: 1 });

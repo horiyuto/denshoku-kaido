@@ -268,6 +268,10 @@ export class AudioEngine {
       case 'cb': this._burst(0.18, 'bandpass', 1700, 1.5, 0.2, this.master); break;
       case 'orbis': this._burst(0.05, 'highpass', 6000, 1, 0.3, this.master); break;
       case 'blink': this._burst(0.035, 'bandpass', e.on ? 2600 : 1800, 5, 0.16, this.master, 0.002); break;
+      case 'draft':
+        this._burst(0.45, 'bandpass', 950, 1, 0.13);
+        this._tone(NOTE(76), 0.22, 'sine', 0.07, this.master, null, 0.08);
+        break;
       case 'fade': break;
       case 'money': [0, 0.08, 0.16].forEach((d, i) => this._tone(NOTE(84 + i * 4), 0.25, 'triangle', 0.1, this.master, null, d)); break;
       case 'ui': this._tone(NOTE(81), 0.08, 'triangle', 0.08, this.master); break;

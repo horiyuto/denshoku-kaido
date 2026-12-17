@@ -82,7 +82,7 @@ class Game {
   title() {
     this.endDrive();
     this.mode = 'menu';
-    this.garage.setMode('title');
+    this.garage.setMode('showcase');
     this.garage.show(this.saved ? this.saved.config : { ...DEFAULT_CONFIG, andon: 2, markers: 3, bumper: 3, visor: 2, boxArt: 1, chrome: 1, rear: 2, mudflap: 1, interior: 1, sideBumper: 2, torii: 2, stack: 2 }, this.saved ? this.saved.name : '北斗丸');
     const sv = this.saved;
     this.menus.title({
@@ -269,7 +269,7 @@ class Game {
 
   finishBattle(raw) {
     const st = this.state, stage = this.currentStage(), won = raw.outcome === 'win';
-    const award = battleAward(stage.prize, raw.outcome, raw.cargoHealth);
+    const award = battleAward(stage.prize, raw.outcome, raw.cargoHealth, raw.leads);
     const last = won && st.stage === BATTLES.length - 1;
     if (won) {
       st.money += award * YEN_PER_BP;

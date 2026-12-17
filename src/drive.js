@@ -7,7 +7,7 @@ import { driveLighting, makeSky, Rain, Sparks, LampLights } from './env.js';
 import { RIVALS, CLOCK_SCALE } from './data.js';
 import { clamp, lerp, smooth } from './rng.js';
 import { yen } from './hud.js';
-import { BattleTruck, inDraft, raceOutcome, signalTap } from './battle.js';
+import { BattleTruck, inDraft, raceOutcome, signalTap, SPLITS } from './battle.js';
 
 const CAMS = ['overhead', 'chase', 'cab', 'bumper', 'tv'];
 const CAM_NAMES = { overhead: '俯瞰カメラ', chase: '追従カメラ', cab: '運転席', bumper: 'バンパー', tv: '中継カメラ' };
@@ -89,6 +89,20 @@ export class Drive {
     this.orbisFlashT = 0;
     this.lane = 0; this.blinkT = 0; this.blinkDir = 0; this._ao = {};
     this.signal = 0; this.draft = false;
+    this.splits = [];
+    if (this.classic) {
+      const shape = new THREE.Shape();
+      shape.moveTo(-1.2, -0.5);
+      shape.lineTo(0, 0.3); shape.lineTo(1.2, -0.5);
+      shape.lineTo(1.2, 0.15); shape.lineTo(0, 1); shape.lineTo(-1.2, 0.15);
+      const geo = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0x4fffe1, toneMapped: false, transparent: true, depthWrite: false });
+      this.guide = new THREE.InstancedMesh(geo, mat, 5);
+      this.guideMatrix = new THREE.Matrix4();
+      this.guide.frustumCulled = false;
+      this.guide.visible = false;
+      scene.add(this.guide);
+    }
     this.raceLeft = 30 + Math.ceil(this.road.length / 20);
 
     this.player = { s: 0, d: 0, psi: 0, len: 12, v: 0, vs: 0, phys: this.phys };
@@ -187,7 +201,12 @@ export class Drive {
     this.honkT = Math.max(0, this.honkT - dt);
 
     // ---- 物理 ----
-    this.draft = this.classic && inDraft(p, this.rival, this.traffic.cars);
+    const drafting = this.classic && inDraft(p, this.rival, this.traffic.cars);
+    if (drafting && !this.draft && this.time >= (this.nextDraftSound ?? 0)) {
+      audio.event({ type: 'draft' });
+      this.nextDraftSound = this.time + 3;
+    }
+    this.draft = drafting;
     p.step(dt, { throttle, brake, steer, exhaust: a.exhaust, hold: this.countdown > 0 || this.finished,
       laneTarget: simple ? LANES[this.lane] : null, draft: this.draft, autoThrottle: st.settings.autoThrottle });
     for (const e of p.events) this._handle(e);
@@ -252,6 +271,15 @@ export class Drive {
     // ---- 到着 ----
     if (this.classic && this.countdown <= 0) {
       this.outcome = raceOutcome(this.road.length, prevS, p.s, rivalS, this.rival.s, p.cargoHealth, this.raceLeft, dt);
+      if (!this.outcome && this.splits.length < SPLITS.length) {
+        const line = SPLITS[this.splits.length] * this.road.length;
+        const first = raceOutcome(line, prevS, p.s, rivalS, this.rival.s, p.cargoHealth, this.raceLeft, dt);
+        if (first) {
+          this.splits.push(first === 'win');
+          if (first === 'win') audio.event({ type: 'money' });
+          hud.message(`第${this.splits.length}区間　${first === 'win' ? '先着！' : 'ライバル先着'}`, 1.8, 'small');
+        }
+      }
       this.raceLeft = Math.max(0, this.raceLeft - dt);
       if (this.outcome) {
         this.finished = true; this.playerWin = this.outcome === 'win';
@@ -276,6 +304,20 @@ export class Drive {
 
     // ---- 描画用の状態 ----
     this._placeTruck(dt);
+    if (this.guide) {
+      this.guide.visible = !!this.signal && simple && !this.finished;
+      if (this.guide.visible) {
+        const d = LANES[this.lane + this.signal];
+        const matrix = this.guideMatrix;
+        for (let i = 0; i < this.guide.count; i++) {
+          const s = p.s + 3 + i * 3;
+          this.road.basis(s, matrix).setPosition(this.road.point(s, d, 0.12, _v));
+          this.guide.setMatrixAt(i, matrix);
+        }
+        this.guide.instanceMatrix.needsUpdate = true;
+        this.guide.material.opacity = 0.8 + Math.sin(this.time * 6) * 0.18;
+      }
+    }
     this.traffic.render(this.time);
     if (this.rival) this.rival.render(dt, this.time);
     this.sparks.update(dt);
@@ -312,7 +354,7 @@ export class Drive {
       rivalGap: this.rival ? this.rival.s - p.s : 0,
       brakeTemp: p.brakeTemp, cargo: p.cargoHealth, cargoStress: p.cargoStress || 0, damage: p.damage,
       exhaust: p.exhaustOn, limiter: p.limiter, highBeam: this.highBeam, deco: this.deco, radio: audio.radioOn,
-      autoSteer: simple, signal: this.signal, draft: this.draft, raceLeft: this.raceLeft,
+      autoSteer: simple, signal: this.signal, draft: this.draft, raceLeft: this.raceLeft, splits: this.splits,
       money: st.money - this.fines - this.tow, rollRisk: p.rolled ? 0 : p.rollRisk,
       wrongWay: this.wrongT > 2, over: kmh - limit,
     });
@@ -569,6 +611,7 @@ export class Drive {
       fines: this.fines, finesN: this.finesN, tow: this.tow, towN: this.towN,
       hasRival: !!this.rival, playerWin: !!this.playerWin,
       outcome: this.outcome,
+      leads: this.splits.filter(Boolean).length,
       rivalName: this.rival ? this.rival.def.name : '',
       rivalLines: this.rival ? this.rival.def.lines : null,
     };
@@ -581,6 +624,11 @@ export class Drive {
     M.orbisFlash.color.setRGB(0.2, 0.02, 0.02);
     this.audio.horn(false);
     this.traffic.dispose();
+    if (this.guide) {
+      this.guide.geometry.dispose();
+      this.guide.material.dispose();
+      this.guide.dispose();
+    }
     if (this.rival) this.rival.dispose();
     this.truck.dispose();
     this.road.dispose();

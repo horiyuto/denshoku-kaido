@@ -1,6 +1,6 @@
 import { PARTS, CARGO, STAGES, PERIOD_NAMES, departurePeriod, decoScore, titleFor } from './data.js';
 import { yen, fmtClock } from './hud.js';
-import { YEN_PER_BP, formatBP, cargoLamps } from './battle.js';
+import { YEN_PER_BP, formatBP, cargoLamps, SPLITS, SPLIT_BP } from './battle.js';
 
 const h = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -65,7 +65,9 @@ export class Menus {
       const b = this._btn(row, 'つづきから', onContinue);
       h('div', 'save-info', b, esc(saveInfo));
     }
-    h('div', 'title-help', box,
+    const help = h('details', 'title-help', box);
+    h('summary', '', help, '操作ガイド');
+    h('div', '', help,
       '<b>街道勝負</b>　自動アクセル。ブレーキを離すと再加速。左右は1回で合図、同じ方向をもう1回で車線変更。逆方向で取り消し。<br>' +
       'ホーンは前の一般車に加速を促し、外線マイクは車線を譲るよう呼びかけます。無視する車もいます。<br>' +
       '<span class="touch-help">両手で同時に操作できます。横向きがおすすめ。Ⅱ で一時停止・設定。</span>' +
@@ -198,7 +200,8 @@ export class Menus {
     h('div', 'r-rival win', box, `対戦相手　<b>${esc(rival.name)}「${esc(rival.truck)}」</b>`);
     h('div', '', box, '先にゴールした方が勝ち。ライバルの真後ろにつくと加速が伸びます。');
     h('div', '', box, '積荷は5灯。消灯1つにつき −200 BP、全損するとその場で敗北。');
-    h('div', 'r-money', box, `無傷で勝利：${formatBP(stage.prize)}`);
+    h('div', '', box, `中間点は${SPLITS.length}か所。先に通過するたび、勝利時に＋${formatBP(SPLIT_BP)}。`);
+    h('div', 'r-money', box, `無傷で勝利：${formatBP(stage.prize)} ＋ 区間ボーナス`);
     this._btn(box, '勝負開始 ▶', onStart, 'primary');
     this._btn(box, 'ガレージへ', onBack);
     this._onKey((e) => { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') onStart(); });
@@ -242,6 +245,7 @@ export class Menus {
     h('div', 'r-rival ' + (won ? 'win' : 'lose'), box,
       { win: `${esc(raw.rivalName)}より先に到着`, rival: `${esc(raw.rivalName)}が先に到着`, cargo: '積荷全損', time: '制限時間終了' }[raw.outcome]);
     h('div', 'r-time', box, `積荷 ${'●'.repeat(lamps)}${'○'.repeat(5 - lamps)}　${lamps} / 5`);
+    h('div', 'r-time', box, `区間先着 ${raw.leads} / ${SPLITS.length}　ボーナス ＋${formatBP(won ? raw.leads * SPLIT_BP : 0)}`);
     if (won) h('div', 'r-time', box, `勝利報酬 ${formatBP(stage.prize)}　荷傷み −${formatBP((5 - lamps) * 200)}`);
     h('div', 'r-money', box, `獲得 ${formatBP(award)}　／　所持 ${formatBP(Math.floor(money / YEN_PER_BP))}`);
     this._btn(box, won ? '次へ ▶' : '同じ相手と再戦 ▶', onNext, 'primary');

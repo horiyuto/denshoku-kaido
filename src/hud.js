@@ -1,5 +1,5 @@
 import { clamp } from './rng.js';
-import { cargoLamps, formatBP, YEN_PER_BP } from './battle.js';
+import { cargoLamps, formatBP, YEN_PER_BP, SPLITS } from './battle.js';
 
 const el = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -49,6 +49,7 @@ function gaugeFace(size, max, step, sub, red, label, unit, fmt = (v) => v) {
 export class HUD {
   constructor(root) {
     this.root = root;
+    this.compact = matchMedia('(any-pointer: coarse), (max-width: 640px), (max-height: 500px)');
     root.innerHTML = '';
     // 左上：時計・行き先
     const tl = el('div', 'hud-tl', root);
@@ -60,6 +61,11 @@ export class HUD {
     const top = el('div', 'hud-progress', root);
     this.progBar = el('div', 'bar', top);
     this.progTicks = el('div', 'ticks', this.progBar);
+    this.splitMarks = SPLITS.map((p) => {
+      const mark = el('div', 'split', this.progBar);
+      mark.style.left = `${p * 100}%`;
+      return mark;
+    });
     this.progMe = el('div', 'me', this.progBar);
     this.progRival = el('div', 'rival', this.progBar);
     this.rivalInfo = el('div', 'hud-rival', top);
@@ -123,6 +129,8 @@ export class HUD {
     this.stage = stage; this.road = road; this.deadlineMin = deadline;
     this.classic = !!stage.classic;
     this.root.classList.toggle('delivery-hud', !this.classic);
+    this.root.classList.remove('drafting');
+    this.root.removeAttribute('data-signal');
     for (const e of [this.bBrake.w, this.bDamage.w, this.bCargo.w, this.limitSign, this.lLim]) e.style.display = this.classic ? 'none' : '';
     for (const e of [this.battleCargo, this.battleSignal]) e.style.display = this.classic ? '' : 'none';
     this.battleSignal.textContent = '';
@@ -184,18 +192,25 @@ export class HUD {
 
   update(dt, st) {
     if (!this.visible) return;
-    this._gauge(this.tacho, this.tachoF, st.rpm, 3000);
-    this._gauge(this.speed, this.classic ? this.battleSpeedF : this.speedF, st.kmh, this.classic ? 160 : 120);
+    if (!this.compact.matches) {
+      this._gauge(this.tacho, this.tachoF, st.rpm, 3000);
+      this._gauge(this.speed, this.classic ? this.battleSpeedF : this.speedF, st.kmh, this.classic ? 160 : 120);
+    }
     this.digital.textContent = Math.round(st.kmh);
     this.gearNum.textContent = st.gear;
     this.modeEl.textContent = st.auto ? 'AT' : 'MT';
     if (this.classic) {
       const sec = Math.ceil(st.raceLeft), lamps = cargoLamps(st.cargo);
       this.clock.textContent = `残り ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-      this.deadline.textContent = st.draft ? 'スリップストリーム' : '一対一・先着勝負';
+      this.root.classList.toggle('drafting', st.draft);
+      this.root.dataset.signal = st.signal;
+      this.splitMarks.forEach((mark, i) => {
+        mark.className = 'split' + (i < st.splits.length ? st.splits[i] ? ' won' : ' lost' : '');
+      });
+      this.deadline.textContent = st.draft ? 'スリップストリーム ↑' : `区間先着　${st.splits.filter(Boolean).length} / ${SPLITS.length}`;
       this.battleCargo.textContent = `積荷　${'●'.repeat(lamps)}${'○'.repeat(5 - lamps)}`;
       this.battleCargo.setAttribute('aria-label', `積荷 ${lamps} / 5`);
-      this.battleSignal.textContent = st.signal ? `${st.signal < 0 ? '◀ 左' : '右 ▶'} 合図中　もう一度で移動` : st.autoSteer ? '← →　合図 → 車線変更' : '手動ハンドル';
+      this.battleSignal.textContent = st.signal ? `${st.signal < 0 ? '◀ 左' : '右 ▶'} もう一度で移動` : st.autoSteer ? '左右２回で車線変更' : '手動ハンドル';
     } else {
       this.clock.textContent = fmtClock(st.clock);
       const late = st.clock > this.deadlineMin;
