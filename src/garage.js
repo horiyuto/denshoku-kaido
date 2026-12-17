@@ -107,6 +107,9 @@ export class Garage {
 
   setMode(mode) {
     this.mode = mode;
+    this.camera.zoom = 1;
+    this.camera.clearViewOffset();
+    this.controls.autoRotate = mode !== 'showcase';
     this.controls.enabled = mode === 'garage';
     this.controls.autoRotateSpeed = mode === 'garage' ? 0.35 : 0.6;
     if (mode === 'title') { this.camera.position.set(11, 1.6, -13); this.controls.target.set(0, 2.4, 0); }
@@ -129,6 +132,17 @@ export class Garage {
 
   update(dt) {
     this.time += dt;
+    if (this.mode === 'showcase') {
+      const { w, h } = this.gfx;
+      const wide = w / h >= 1.4 && h > 500;
+      const angle = 0.24 + Math.sin(this.time * 0.23) * 0.22;
+      // Keep the camera in front of the diner, even on a narrow portrait screen.
+      const distance = 18;
+      this.camera.zoom = Math.min(1, distance * w / ((wide ? 35 : 20) * h));
+      this.camera.position.set(Math.sin(angle) * distance, 3.4, -Math.cos(angle) * distance);
+      this.controls.target.set(0, 2, 0);
+      this.camera.setViewOffset(w, h, wide ? -w * 0.17 : w * 0.09, wide ? 0 : h * 0.09, w, h);
+    }
     this.controls.update(dt);
     this.sky.position.copy(this.camera.position);
     if (this.truck) this.truck.update(dt, { v: 0, steer: 0, brake: 0, lights: true, deco: true, time: this.time });

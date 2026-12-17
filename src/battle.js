@@ -16,8 +16,10 @@ export const BATTLES = STAGES.map((stage, i) => ({
 export const YEN_PER_BP = 100;
 export const formatBP = (points) => `${points.toLocaleString('ja-JP')} BP`;
 export const cargoLamps = (health) => clamp(Math.ceil(health / 20), 0, 5);
-export const battleAward = (prize, outcome, health) => outcome === 'win'
-  ? Math.max(0, prize - (5 - cargoLamps(health)) * 200) : 0;
+export const SPLITS = [0.25, 0.5, 0.75];
+export const SPLIT_BP = 100;
+export const battleAward = (prize, outcome, health, leads = 0) => outcome === 'win'
+  ? Math.max(0, prize - (5 - cargoLamps(health)) * 200) + leads * SPLIT_BP : 0;
 
 export function signalTap(lane, signal, dir) {
   if (signal === -dir || lane + dir < 0 || lane + dir > 1) return { lane, signal: 0 };
