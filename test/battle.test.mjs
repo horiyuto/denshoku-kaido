@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BattleTruck, battleAward, cargoLamps, inDraft, raceOutcome, signalTap } from '../src/battle.js';
+import { BattleTruck, battleAward, cargoLamps, inDraft, raceLead, raceOutcome, signalTap } from '../src/battle.js';
 import { LANE } from '../src/road.js';
 
 test('split bonuses stack with cargo deductions but are paid only on victory', () => {
@@ -47,6 +47,18 @@ test('the first crossing within the time limit wins, including crossings on the 
   assert.equal(race(98, 101, 80, 81, 100, 0.02), 'time');
   assert.equal(race(98, 101, 80, 81, 100, 0.04), 'win');
   assert.equal(race(99, 101, 80, 81, 0), 'cargo');
+});
+
+test('trucks swapping noses do not repeatedly trigger a lead change', () => {
+  const offsets = [-60, 1, -1, 7, 8, 2, -2, 5, -8, 3, 10];
+  const changes = [];
+  let ahead = false;
+  for (const [i, gap] of offsets.entries()) {
+    const now = raceLead(ahead, gap);
+    if (now && !ahead) changes.push(i);
+    ahead = now;
+  }
+  assert.deepEqual(changes, [4, 10]);
 });
 
 test('lane changes ease in and out, and keep their momentum when redirected', () => {

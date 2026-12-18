@@ -21,6 +21,9 @@ export const SPLIT_BP = 100;
 export const battleAward = (prize, outcome, health, leads = 0) => outcome === 'win'
   ? Math.max(0, prize - (5 - cargoLamps(health)) * 200) + leads * SPLIT_BP : 0;
 
+// Require a clear gap on both sides before another lead change can register.
+export const raceLead = (wasAhead, gap) => wasAhead ? gap > -8 : gap >= 8;
+
 export function signalTap(lane, signal, dir) {
   if (signal === -dir || lane + dir < 0 || lane + dir > 1) return { lane, signal: 0 };
   if (signal === dir) return { lane: lane + dir, signal: 0 };

@@ -7,7 +7,7 @@ import { driveLighting, makeSky, Rain, Sparks, LampLights } from './env.js';
 import { RIVALS, CLOCK_SCALE } from './data.js';
 import { clamp, lerp, smooth } from './rng.js';
 import { yen } from './hud.js';
-import { BattleTruck, inDraft, raceOutcome, signalTap, SPLITS } from './battle.js';
+import { BattleTruck, inDraft, raceLead, raceOutcome, signalTap, SPLITS, SPLIT_BP } from './battle.js';
 
 const CAMS = ['overhead', 'chase', 'cab', 'bumper', 'tv'];
 const CAM_NAMES = { overhead: '俯瞰カメラ', chase: '追従カメラ', cab: '運転席', bumper: 'バンパー', tv: '中継カメラ' };
@@ -90,6 +90,7 @@ export class Drive {
     this.lane = 0; this.blinkT = 0; this.blinkDir = 0; this._ao = {};
     this.signal = 0; this.draft = false;
     this.splits = [];
+    this.ahead = false; this.nextLeadCue = 0;
     if (this.classic) {
       const shape = new THREE.Shape();
       shape.moveTo(-1.2, -0.5);
@@ -114,7 +115,6 @@ export class Drive {
     hud.show(true);
     hud.message(`${stage.road}　${stage.from} → ${stage.to}`, 3, 'big');
     if (this.rival) hud.cb(this.rival.def.name, this.rival.def.lines.start);
-    audio.event({ type: 'start' });
   }
 
   _syncPlayer() {
@@ -141,6 +141,7 @@ export class Drive {
       const n = Math.ceil(this.countdown);
       if (n < this.cdShown && n <= 3) {
         this.cdShown = n;
+        audio.event({ type: 'count', go: n <= 0 });
         if (n > 0) hud.message(String(n), 0.9, 'count');
         else {
           hud.message('出発！', 1.2, 'count');
@@ -163,7 +164,6 @@ export class Drive {
       this._toast(CAM_NAMES[this.camMode]);
     }
     if (a.mirror) { st.settings.mirror = !st.settings.mirror; this._toast(st.settings.mirror ? 'バックモニター ON' : 'バックモニター OFF'); }
-    if (a.radio) { const on = audio.toggleRadio(); this._toast(on ? '📻 ラジオ ON' : 'ラジオ OFF'); }
     if (a.steerMode) this.toggleSteering();
     const simple = st.settings[this.steerSetting];
     if (this.classic && simple && this.countdown <= 0) {
@@ -271,26 +271,39 @@ export class Drive {
     // ---- 到着 ----
     if (this.classic && this.countdown <= 0) {
       this.outcome = raceOutcome(this.road.length, prevS, p.s, rivalS, this.rival.s, p.cargoHealth, this.raceLeft, dt);
+      const ahead = raceLead(this.ahead, p.s - this.rival.s);
+      let split = false;
       if (!this.outcome && this.splits.length < SPLITS.length) {
         const line = SPLITS[this.splits.length] * this.road.length;
         const first = raceOutcome(line, prevS, p.s, rivalS, this.rival.s, p.cargoHealth, this.raceLeft, dt);
-        if (first) {
-          this.splits.push(first === 'win');
-          if (first === 'win') audio.event({ type: 'money' });
-          hud.message(`第${this.splits.length}区間　${first === 'win' ? '先着！' : 'ライバル先着'}`, 1.8, 'small');
+        if (first === 'win' || first === 'rival') {
+          split = true;
+          const won = first === 'win';
+          this.splits.push(won);
+          audio.event({ type: 'split', won });
+          const detail = won ? `勝利時 ＋${SPLIT_BP} BP` : this.splits.length === SPLITS.length ? 'ゴールで巻き返そう' : '次の中間点を狙おう';
+          hud.raceCue(`第${this.splits.length}区間 ${won ? '先着！' : 'ライバル先着'}`, detail, won ? 'win' : 'loss');
         }
       }
+      if (!this.outcome && !split && ahead && !this.ahead && this.time >= this.nextLeadCue) {
+        this.nextLeadCue = this.time + 4;
+        audio.event({ type: 'lead' });
+        hud.raceCue('逆転！', 'そのままリードを守れ', 'lead');
+      }
+      this.ahead = ahead;
       this.raceLeft = Math.max(0, this.raceLeft - dt);
       if (this.outcome) {
         this.finished = true; this.playerWin = this.outcome === 'win';
         this.signal = this.blinkDir = 0;
         audio.horn(false);
+        audio.event({ type: 'raceFinish', won: this.playerWin });
+        hud.clearRaceCue();
         hud.message({ win: '一着！', rival: 'ライバルが先着！', cargo: '積荷全損！', time: 'タイムアップ！' }[this.outcome], 2, this.playerWin ? 'big' : 'big red');
       }
     } else if (!this.classic && !this.finished && p.s >= this.road.length) {
       this.finished = true;
       this.playerWin = this.rival ? !this.rival.finished : null;
-      audio.airHorn && audio.ready && audio.airHorn(1.2, [233, 294, 349]);
+      audio.airHorn(1.2, [233, 294, 349]);
       hud.message(`到着！　${this.stage.to}`, 4, 'big');
     }
     if (this.finished && !this.classic) {
@@ -353,7 +366,7 @@ export class Drive {
       rivalProgress: this.rival ? this.rival.s / this.road.length : null,
       rivalGap: this.rival ? this.rival.s - p.s : 0,
       brakeTemp: p.brakeTemp, cargo: p.cargoHealth, cargoStress: p.cargoStress || 0, damage: p.damage,
-      exhaust: p.exhaustOn, limiter: p.limiter, highBeam: this.highBeam, deco: this.deco, radio: audio.radioOn,
+      exhaust: p.exhaustOn, limiter: p.limiter, highBeam: this.highBeam, deco: this.deco,
       autoSteer: simple, signal: this.signal, draft: this.draft, raceLeft: this.raceLeft, splits: this.splits,
       money: st.money - this.fines - this.tow, rollRisk: p.rolled ? 0 : p.rollRisk,
       wrongWay: this.wrongT > 2, over: kmh - limit,
@@ -362,7 +375,7 @@ export class Drive {
     audio.update(dt, {
       rpm: p.rpm, load: p.load, boost: p.boost, exhaust: p.exhaustOn, v: p.v,
       scrape: p.scrape > 0.5, slide: p.slide, wet: this.wet, rain: this.wet, tunnel: inTunnel,
-      cab: this.camMode === 'cab', paused: false, engineOn: true,
+      cab: this.camMode === 'cab', engineOn: true,
     });
   }
 
@@ -594,13 +607,6 @@ export class Drive {
       g.renderMirror(this.scene, this.mirrorCam, this._mirrorRect());
       this.sky.position.copy(this.camera.position);
     }
-  }
-
-  // 一時停止中の描画用（音を絞る）
-  pausedAudio(dt) {
-    const p = this.phys;
-    this.audio.horn(false);
-    this.audio.update(dt, { rpm: p.rpm, load: 0, boost: 0, exhaust: false, v: 0, wet: this.wet, rain: this.wet, cab: this.camMode === 'cab', paused: true, engineOn: true });
   }
 
   result() {
