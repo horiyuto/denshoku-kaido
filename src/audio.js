@@ -89,6 +89,8 @@ function impulseResponse(ctx, sec, decay) {
 }
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
+// Engine/road bed level: shelf in dB below 220 Hz, gain linear.
+export const BED = { off: { shelf: -8, gain: 0.55 }, radio: { shelf: -12, gain: 0.45 } };
 
 export class AudioEngine {
   constructor() {
@@ -113,6 +115,7 @@ export class AudioEngine {
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
     master.connect(comp).connect(ctx.destination);
+    this.out = comp;
 
     // 車内/車外の音色切替用
     this.cabLP = ctx.createBiquadFilter();
@@ -124,11 +127,17 @@ export class AudioEngine {
     this.verbSend = ctx.createGain(); this.verbSend.gain.value = 0;
     this.cabLP.connect(this.verbSend).connect(this.verb).connect(master);
     this.bus = this.cabLP;
+    // Continuous engine and road noise; its low end yields further while the radio plays.
+    this.bedShelf = ctx.createBiquadFilter();
+    this.bedShelf.type = 'lowshelf'; this.bedShelf.frequency.value = 220; this.bedShelf.gain.value = BED.off.shelf;
+    this.bedGain = ctx.createGain(); this.bedGain.gain.value = BED.off.gain;
+    this.bedShelf.connect(this.bedGain).connect(this.bus);
+    const bed = this.bedShelf;
 
     // エンジン
     this.engineGain = ctx.createGain(); this.engineGain.gain.value = 0;
     this.engineTone = ctx.createBiquadFilter(); this.engineTone.type = 'lowpass'; this.engineTone.frequency.value = 2400;
-    this.engineTone.connect(this.engineGain).connect(this.bus);
+    this.engineTone.connect(this.engineGain).connect(bed);
     const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 30;
     const g = ctx.createGain(); g.gain.value = 0.25;
     o.connect(g).connect(this.engineTone); o.start();
@@ -144,17 +153,17 @@ export class AudioEngine {
       src.connect(flt).connect(g); src.start();
       return { src, flt, g };
     };
-    this.wind = loopNoise('lowpass', 500, 0.7, 0); this.wind.g.connect(this.bus);
-    this.tire = loopNoise('bandpass', 700, 0.8, 0); this.tire.g.connect(this.bus);
-    this.wet = loopNoise('highpass', 2500, 0.5, 0); this.wet.g.connect(this.bus);
+    this.wind = loopNoise('lowpass', 500, 0.7, 0); this.wind.g.connect(bed);
+    this.tire = loopNoise('bandpass', 700, 0.8, 0); this.tire.g.connect(bed);
+    this.wet = loopNoise('highpass', 2500, 0.5, 0); this.wet.g.connect(bed);
     this.rain = loopNoise('highpass', 4000, 0.4, 0); this.rain.g.connect(master);
     this.scrape = loopNoise('bandpass', 3200, 4, 0); this.scrape.g.connect(this.bus);
     this.skid = loopNoise('bandpass', 1100, 6, 0); this.skid.g.connect(this.bus);
-    this.hiss = loopNoise('bandpass', 5200, 3, 0); this.hiss.g.connect(this.bus);
+    this.hiss = loopNoise('bandpass', 5200, 3, 0); this.hiss.g.connect(bed);
     // ターボの笛
     this.turbo = ctx.createOscillator(); this.turbo.type = 'sine'; this.turbo.frequency.value = 2000;
     this.turboG = ctx.createGain(); this.turboG.gain.value = 0;
-    this.turbo.connect(this.turboG).connect(this.bus); this.turbo.start();
+    this.turbo.connect(this.turboG).connect(bed); this.turbo.start();
     // ホーン（持続）
     this.hornG = ctx.createGain(); this.hornG.gain.value = 0;
     const hornF = ctx.createBiquadFilter(); hornF.type = 'bandpass'; hornF.frequency.value = 900; hornF.Q.value = 0.7;
@@ -167,7 +176,7 @@ export class AudioEngine {
     hornF.connect(hornShape).connect(this.hornG).connect(master);
 
     // BGM バス
-    this.radioMix = ctx.createGain(); this.radioMix.gain.value = 0.38;
+    this.radioMix = ctx.createGain(); this.radioMix.gain.value = 0;
     const radioLow = ctx.createBiquadFilter(); radioLow.type = 'highpass'; radioLow.frequency.value = 125;
     const radioHigh = ctx.createBiquadFilter(); radioHigh.type = 'lowpass'; radioHigh.frequency.value = 3200;
     this.radioMix.connect(radioLow).connect(radioHigh).connect(master);
@@ -310,8 +319,12 @@ export class AudioEngine {
     this.hiss.g.gain.setTargetAtTime(st.boost * 0.05, t, 0.08);
     this.verbSend.gain.setTargetAtTime(st.tunnel ? 0.55 : 0, t, 0.25);
     const track = this.preview && this.track === 'off' ? DEFAULT_RADIO : this.track;
-    if (track !== 'off' && (this.scene === 'drive' || this.preview)) {
-      this.radioMix.gain.setTargetAtTime(this.speechLine || t < this.duckUntil ? 0.11 : this.preview ? 0.55 : 0.38, t, 0.055);
+    const radio = track !== 'off' && (this.scene === 'drive' || this.preview);
+    const mix = radio ? BED.radio : BED.off;
+    this.bedShelf.gain.setTargetAtTime(mix.shelf, t, 0.35);
+    this.bedGain.gain.setTargetAtTime(mix.gain, t, 0.35);
+    if (radio) {
+      this.radioMix.gain.setTargetAtTime(this.speechLine || t < this.duckUntil ? 0.14 : this.preview ? 0.55 : 0.48, t, 0.055);
       this._bgm(RADIO_TRACKS[track]);
     }
   }
