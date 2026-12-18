@@ -1,5 +1,6 @@
 import { clamp } from './rng.js';
 import { cargoLamps, formatBP, YEN_PER_BP, SPLITS } from './battle.js';
+import { RADIO_TRACKS } from './radio.js';
 
 const el = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -96,7 +97,7 @@ export class HUD {
     this.lLim = el('span', 'lamp', this.lamps, 'リミッター');
     this.lHi = el('span', 'lamp blue', this.lamps, 'ハイビーム');
     this.lDeco = el('span', 'lamp green', this.lamps, '電飾');
-    this.lRadio = el('span', 'lamp', this.lamps, 'ラジオ');
+    this.lRadio = el('span', 'lamp hud-radio', this.lamps, 'ラジオ');
     this.lAuto = el('span', 'lamp green', this.lamps, 'オート操舵');
     // 右下：メーター
     const br = el('div', 'hud-br', root);
@@ -113,6 +114,10 @@ export class HUD {
     // 中央メッセージ
     this.center = el('div', 'hud-center', root);
     this.warn = el('div', 'hud-warn', root);
+    this.raceBanner = el('div', 'hud-race', root);
+    this.raceBanner.setAttribute('role', 'status');
+    this.raceTitle = el('strong', '', this.raceBanner);
+    this.raceDetail = el('small', '', this.raceBanner);
     // 無線
     this.cbBox = el('div', 'hud-cb', root);
     this.cbWho = el('div', 'who', this.cbBox);
@@ -149,7 +154,8 @@ export class HUD {
     this.rivalInfo.style.display = rival ? 'block' : 'none';
     this.rivalName = rival ? rival.def.name : '';
     this.cbQueue = []; this.cbT = 0; this.cbBox.classList.remove('on');
-    this.center.textContent = ''; this.warn.textContent = '';
+    this.msgT = 0; this.center.textContent = ''; this.center.className = 'hud-center'; this.warn.textContent = '';
+    this.clearRaceCue();
     this.moneyEl.textContent = this.classic ? formatBP(Math.floor(money / YEN_PER_BP)) : yen(money);
   }
 
@@ -157,6 +163,24 @@ export class HUD {
     this.center.innerHTML = text;
     this.center.className = 'hud-center on ' + cls;
     this.msgT = dur;
+  }
+
+  setRadio(track, muted) {
+    this.lRadio.textContent = `M ラジオ：${RADIO_TRACKS[track].label}${muted ? '（消音）' : ''}`;
+    this.lRadio.classList.toggle('on', track !== 'off' && !muted);
+  }
+
+  raceCue(title, detail, kind) {
+    this.raceBanner.className = `hud-race on ${kind}`;
+    this.raceTitle.textContent = title;
+    this.raceDetail.textContent = detail;
+    this.raceT = 2;
+  }
+
+  clearRaceCue() {
+    this.raceBanner.className = 'hud-race';
+    this.raceTitle.textContent = this.raceDetail.textContent = '';
+    this.raceT = 0;
   }
 
   cb(who, text) {
@@ -241,7 +265,6 @@ export class HUD {
     this.lLim.classList.toggle('on', st.limiter);
     this.lHi.classList.toggle('on', st.highBeam);
     this.lDeco.classList.toggle('on', st.deco);
-    this.lRadio.classList.toggle('on', st.radio);
     this.lAuto.classList.toggle('on', !!st.autoSteer);
     this.moneyEl.textContent = this.classic ? formatBP(Math.floor(st.money / YEN_PER_BP)) : yen(st.money);
     // 警告
@@ -253,6 +276,7 @@ export class HUD {
     this.warn.textContent = w;
     this.warn.className = 'hud-warn' + (w ? ' on' : '') + (st.rollRisk > 0.85 || st.brakeTemp > 450 ? ' red' : '');
     if (this.msgT > 0) { this.msgT -= dt; if (this.msgT <= 0) this.center.classList.remove('on'); }
+    if (this.raceT > 0) { this.raceT -= dt; if (this.raceT <= 0) this.clearRaceCue(); }
     if (this.zoneT > 0) { this.zoneT -= dt; if (this.zoneT <= 0) this.zoneEl.classList.remove('flash'); }
     // 無線（1文字ずつ）
     if (this.cbT > 0) {

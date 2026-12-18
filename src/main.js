@@ -11,6 +11,7 @@ import { mulberry32 } from './rng.js';
 import { ZONE_DEF } from './road.js';
 import { yen } from './hud.js';
 import { BATTLES, battleAward, cargoLamps, YEN_PER_BP, formatBP } from './battle.js';
+import { DEFAULT_RADIO, RADIO_TRACKS, nextRadio, radioChoice } from './radio.js';
 
 const SAVE_KEY = 'dekotora-save-v1';
 const VOLUMES = [0.8, 1, 0, 0.2, 0.4, 0.6];
@@ -21,8 +22,8 @@ function newState(name) {
   for (const p of PARTS) owned[p.key] = [0];
   return {
     name, money: 200000, fame: 0, stage: 0, lap: 1, config: { ...DEFAULT_CONFIG }, owned,
-    damage: 0, wins: [], jobSeed: 1,
-    settings: { classic: true, simpleSteer: true, autoThrottle: true, auto: true, autoSteer: true, quality: touchFirst ? 0 : 2, volume: 0.8, mirror: !touchFirst },
+    damage: 0, wins: [], splitBests: [], jobSeed: 1,
+    settings: { classic: true, simpleSteer: true, autoThrottle: true, auto: true, autoSteer: true, quality: touchFirst ? 0 : 2, volume: 0.8, mirror: !touchFirst, radio: DEFAULT_RADIO },
   };
 }
 
@@ -56,11 +57,20 @@ class Game {
     this.applySettings();
     this.mode = 'menu';
     this.drive = null;
-    const unlock = () => this.audio.init().then(() => this.audio.setVolume(this.state.settings.volume));
-    window.addEventListener('pointerdown', unlock);
-    window.addEventListener('pointerup', unlock);
-    window.addEventListener('keydown', unlock);
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.mode === 'drive') this.pause(); });
+    const unlock = () => {
+      if (this.audio.ctx?.state === 'running') return;
+      this.audio.init().catch((e) => {
+        if (!this.audioError) { this.audioError = true; console.warn('音声を開始できませんでした', e); }
+      });
+    };
+    // Touch activation happens on release, not pointerdown.
+    for (const type of ['pointerup', 'click', 'keydown']) window.addEventListener(type, unlock, { capture: true });
+    const visibility = () => {
+      this.audio.setHidden(document.hidden);
+      if (document.hidden && this.mode === 'drive') this.pause();
+    };
+    document.addEventListener('visibilitychange', visibility);
+    visibility();
     this.fps = { t: 0, n: 0, v: 0 };
     this.last = performance.now();
     this.title();
@@ -72,6 +82,23 @@ class Game {
     const s = this.state.settings;
     if (this.gfx.quality !== s.quality) this.gfx.setQuality(s.quality);
     this.audio.setVolume(s.volume);
+    s.radio = radioChoice(s.radio);
+    this.updateRadio();
+  }
+
+  updateRadio() {
+    const { radio, volume } = this.state.settings;
+    this.audio.setTrack(radio);
+    const track = RADIO_TRACKS[radio];
+    this.hud.setRadio(radio, volume === 0);
+    this.input.setRadio(`${track.label}${volume ? '' : '（消音）'}`, radio !== 'off' && !volume ? '消音' : track.short, RADIO_TRACKS[nextRadio(radio)].label);
+  }
+
+  changeRadio() {
+    const s = this.state.settings;
+    s.radio = nextRadio(s.radio);
+    this.updateRadio();
+    this.save();
   }
 
   save() {
@@ -89,8 +116,12 @@ class Game {
       hasSave: !!sv,
       saveInfo: sv ? `${sv.name}　第${Math.min(sv.stage + 1, STAGES.length)}${sv.settings.classic ? '戦' : '便'}　${sv.settings.classic ? formatBP(Math.floor(sv.money / YEN_PER_BP)) : yen(sv.money)}` : '',
       defaultName: sv ? sv.name : '北斗丸',
+      radio: this.state.settings.radio,
+      muted: this.state.settings.volume === 0,
     }, {
+      onPreview: (on) => this.audio.setPreview(on),
       onNew: (name) => {
+        this.audio.setPreview(false);
         const keep = this.state.settings;
         this.state = newState(name);
         this.state.settings = keep;
@@ -175,7 +206,7 @@ class Game {
     const stage = this.currentStage();
     this.mode = 'menu';
     this.garage.setMode('title');
-    this.menus.challenge(stage, RIVALS[stage.rival], () => this.startDrive({ classic: true }), () => this.garageScreen());
+    this.menus.challenge(stage, RIVALS[stage.rival], this.state.splitBests[this.state.stage], () => this.startDrive({ classic: true }), () => this.garageScreen());
   }
 
   startDrive(offer) {
@@ -191,11 +222,14 @@ class Game {
     this.hud.onCB = () => this.audio.event({ type: 'cb' });
     this.input.setDriving(true, st.settings);
     this.mode = 'drive';
+    this.audio.setScene('drive');
   }
 
   endDrive() {
     if (this.drive) { this.drive.dispose(); this.drive = null; }
     this.input.setDriving(false);
+    this.audio.setPreview(false);
+    this.audio.setScene('menu');
   }
 
   pause() {
@@ -203,14 +237,15 @@ class Game {
     this.mode = 'pause';
     this.input.setDriving(false);
     this.drive.hornPulse = 0;
-    this.audio.horn(false);
+    this.audio.setScene('pause');
     const s = this.state.settings;
     this.menus.pause(s, {
-      onResume: () => { this.menus.hide(); this.input.setDriving(true, s); this.mode = 'drive'; this.last = performance.now(); },
+      onResume: () => { this.menus.hide(); this.input.setDriving(true, s); this.mode = 'drive'; this.audio.setScene('drive'); this.last = performance.now(); },
       onSetting: (key) => {
         if (key === 'auto') { s.auto = !s.auto; if (this.drive) this.drive.phys.auto = s.auto; }
         if (key === 'quality') { s.quality = (s.quality + 1) % 3; this.gfx.setQuality(s.quality); }
-        if (key === 'volume') { s.volume = VOLUMES[(VOLUMES.indexOf(s.volume) + 1) % VOLUMES.length] ?? 0.8; this.audio.setVolume(s.volume); }
+        if (key === 'volume') { s.volume = VOLUMES[(VOLUMES.indexOf(s.volume) + 1) % VOLUMES.length] ?? 0.8; this.audio.setVolume(s.volume); this.updateRadio(); }
+        if (key === 'radio') { this.changeRadio(); return; }
         if (key === 'mirror') s.mirror = !s.mirror;
         if (key === 'autoThrottle') s.autoThrottle = !s.autoThrottle;
         if (key === this.drive.steerSetting) this.drive.toggleSteering();
@@ -270,6 +305,8 @@ class Game {
   finishBattle(raw) {
     const st = this.state, stage = this.currentStage(), won = raw.outcome === 'win';
     const award = battleAward(stage.prize, raw.outcome, raw.cargoHealth, raw.leads);
+    const previousBest = st.splitBests[st.stage] ?? 0;
+    st.splitBests[st.stage] = Math.max(previousBest, raw.leads);
     const last = won && st.stage === BATTLES.length - 1;
     if (won) {
       st.money += award * YEN_PER_BP;
@@ -281,7 +318,7 @@ class Game {
     this.save(); this.endDrive();
     this.mode = 'menu'; this.garage.setMode('title'); this.garage.show(st.config, st.name);
     this.audio.event({ type: won ? 'money' : 'ui' });
-    this.menus.battleResult(stage, raw, award, st.money, {
+    this.menus.battleResult(stage, raw, award, st.money, previousBest, {
       onNext: () => {
         if (last) this.menus.ending(st, { onTitle: () => this.title() });
         else if (won) this.story();
@@ -300,15 +337,15 @@ class Game {
       if (this.mode === 'drive' && this.drive) {
         const a = this.input.poll(dt, this.drive.classic);
         if (a.pause) { this.pause(); this.drive.render(); return; }
+        if (a.radio && !this.drive.finished) this.changeRadio();
         this.drive.update(dt, a);
         if (this.drive) this.drive.render();
       } else if (this.mode === 'pause' && this.drive) {
-        this.drive.pausedAudio(dt);
         this.drive.render();
       } else {
         this.garage.update(dt);
         this.garage.render();
-        this.audio.update(dt, { rpm: 600, load: 0, boost: 0, exhaust: false, v: 0, slide: 0, engineOn: false, paused: false });
+        this.audio.update(dt, { rpm: 600, load: 0, boost: 0, exhaust: false, v: 0, slide: 0, engineOn: false });
       }
     } catch (e) {
       console.error(e);

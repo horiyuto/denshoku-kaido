@@ -1,6 +1,7 @@
 import { PARTS, CARGO, STAGES, PERIOD_NAMES, departurePeriod, decoScore, titleFor } from './data.js';
 import { yen, fmtClock } from './hud.js';
 import { YEN_PER_BP, formatBP, cargoLamps, SPLITS, SPLIT_BP } from './battle.js';
+import { DEFAULT_RADIO, RADIO_TRACKS } from './radio.js';
 
 const h = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -48,7 +49,7 @@ export class Menus {
   }
 
   // ---- タイトル ----
-  title({ hasSave, saveInfo, defaultName }, { onNew, onContinue }) {
+  title({ hasSave, saveInfo, defaultName, radio, muted }, { onNew, onContinue, onPreview }) {
     const s = this._screen('title');
     const box = h('div', 'title-box', s);
     h('div', 'title-sub', box, '― 列島の高速を駆ける一対一の街道勝負 ―');
@@ -65,17 +66,30 @@ export class Menus {
       const b = this._btn(row, 'つづきから', onContinue);
       h('div', 'save-info', b, esc(saveInfo));
     }
+    const sound = h('div', 'title-audio', box);
+    const song = RADIO_TRACKS[radio === 'off' ? DEFAULT_RADIO : radio].label;
+    let preview = false;
+    const audition = this._btn(sound, `♪ ${song}を試聴`, () => {
+      preview = !preview;
+      onPreview(preview);
+      audition.textContent = preview ? '■ 試聴を止める' : `♪ ${song}を試聴`;
+      audition.setAttribute('aria-pressed', String(preview));
+    });
+    audition.disabled = muted;
+    audition.setAttribute('aria-pressed', 'false');
+    h('small', '', sound, muted ? '消音中。走行中のポーズ画面で音量を変更できます。' :
+      '走行中は「ラジオ」または M キーで選曲・OFF。音量はポーズ画面で。');
     const help = h('details', 'title-help', box);
     h('summary', '', help, '操作ガイド');
     h('div', '', help,
       '<b>街道勝負</b>　自動アクセル。ブレーキを離すと再加速。左右は1回で合図、同じ方向をもう1回で車線変更。逆方向で取り消し。<br>' +
       'ホーンは前の一般車に加速を促し、外線マイクは車線を譲るよう呼びかけます。無視する車もいます。<br>' +
       '<span class="touch-help">両手で同時に操作できます。横向きがおすすめ。Ⅱ で一時停止・設定。</span>' +
-      '<span class="desktop-help">↑ 加速　↓ ブレーキ　H ホーン　B 外線マイク　C 視点　Esc ポーズ・設定　K ハンドル　V ミラー<br>' +
+      '<span class="desktop-help">↑ 加速　↓ ブレーキ　H ホーン　B 外線マイク　C 視点　Esc ポーズ・設定　K ハンドル　V ミラー　M ラジオ<br>' +
       'パッド：十字キーで車線、左ボタンでブレーキ、右肩でホーン、右トリガーで外線マイク。</span>');
     h('div', 'title-note', s, 'この作品は往年のトラック・ゲームへのオマージュとして制作したオリジナル作品です。登場する人物・団体・楽曲はすべて架空のものです。');
     if (matchMedia('(hover: hover) and (pointer: fine)').matches) setTimeout(() => inp.focus(), 50);
-    this._onKey((e) => { if (e.key === 'Enter') start(); });
+    this._onKey((e) => { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') start(); });
   }
 
   // ---- 物語 ----
@@ -192,7 +206,7 @@ export class Menus {
   }
 
   // ---- 対戦前 ----
-  challenge(stage, rival, onStart, onBack) {
+  challenge(stage, rival, best, onStart, onBack) {
     const s = this._screen('jobs');
     const box = h('div', 'result-box', s);
     h('h2', '', box, `${esc(stage.road)}　街道勝負`);
@@ -201,6 +215,7 @@ export class Menus {
     h('div', '', box, '先にゴールした方が勝ち。ライバルの真後ろにつくと加速が伸びます。');
     h('div', '', box, '積荷は5灯。消灯1つにつき −200 BP、全損するとその場で敗北。');
     h('div', '', box, `中間点は${SPLITS.length}か所。先に通過するたび、勝利時に＋${formatBP(SPLIT_BP)}。`);
+    h('div', 'r-time', box, `狙え、全区間先着！${best != null ? `　自己ベスト ${best} / ${SPLITS.length}` : ''}`);
     h('div', 'r-money', box, `無傷で勝利：${formatBP(stage.prize)} ＋ 区間ボーナス`);
     this._btn(box, '勝負開始 ▶', onStart, 'primary');
     this._btn(box, 'ガレージへ', onBack);
@@ -229,6 +244,7 @@ export class Menus {
     }
     toggle('画質', 'quality', (v) => ['低', '中', '高'][v]);
     toggle('音量', 'volume', (v) => `${Math.round(v * 100)}%`);
+    toggle('ラジオ', 'radio', (v) => RADIO_TRACKS[v].label);
     toggle('ミラー', 'mirror', (v) => (v ? '表示' : '非表示'));
     this._btn(box, settings.classic ? 'この勝負をやり直す' : 'この便をやり直す', onRetire);
     this._btn(box, 'タイトルへ戻る', onTitle);
@@ -236,7 +252,7 @@ export class Menus {
   }
 
   // ---- 結果 ----
-  battleResult(stage, raw, award, money, { onNext, onGarage }) {
+  battleResult(stage, raw, award, money, previousBest, { onNext, onGarage }) {
     const won = raw.outcome === 'win';
     const s = this._screen('result');
     const box = h('div', 'result-box', s);
@@ -246,6 +262,8 @@ export class Menus {
       { win: `${esc(raw.rivalName)}より先に到着`, rival: `${esc(raw.rivalName)}が先に到着`, cargo: '積荷全損', time: '制限時間終了' }[raw.outcome]);
     h('div', 'r-time', box, `積荷 ${'●'.repeat(lamps)}${'○'.repeat(5 - lamps)}　${lamps} / 5`);
     h('div', 'r-time', box, `区間先着 ${raw.leads} / ${SPLITS.length}　ボーナス ＋${formatBP(won ? raw.leads * SPLIT_BP : 0)}`);
+    const best = Math.max(raw.leads, previousBest);
+    h('div', 'r-time', box, `区間自己ベスト ${best} / ${SPLITS.length}${raw.leads > previousBest ? '　記録更新！' : ''}`);
     if (won) h('div', 'r-time', box, `勝利報酬 ${formatBP(stage.prize)}　荷傷み −${formatBP((5 - lamps) * 200)}`);
     h('div', 'r-money', box, `獲得 ${formatBP(award)}　／　所持 ${formatBP(Math.floor(money / YEN_PER_BP))}`);
     this._btn(box, won ? '次へ ▶' : '同じ相手と再戦 ▶', onNext, 'primary');

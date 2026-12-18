@@ -4,6 +4,7 @@ const BLOCK = ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 export class Input {
   constructor(controls) {
     this.controls = controls;
+    this.radioButton = controls.querySelector('[data-code="KeyM"]');
     this.pointers = new Map();
     this.keys = new Set();
     this.pressed = new Set();
@@ -40,6 +41,12 @@ export class Input {
         if (this.active && e.detail === 0) this.press(b.dataset.code);
       });
     }
+  }
+
+  setRadio(label, state, next) {
+    this.radioButton.lastElementChild.textContent = state;
+    this.radioButton.setAttribute('aria-label', `ラジオ：${label}。次は${next}`);
+    this.radioButton.classList.toggle('tuned', state !== 'OFF' && state !== '消音');
   }
 
   setDriving(on, settings) {

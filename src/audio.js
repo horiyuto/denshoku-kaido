@@ -1,4 +1,6 @@
 // WebAudio によるサウンド合成（すべてオリジナル）
+import { DEFAULT_RADIO, RADIO_TRACKS } from './radio.js';
+
 const WORKLET = `
 function mk(f, q) {
   const sr = sampleRate, w = 2 * Math.PI * f / sr, r = Math.exp(-Math.PI * (f / q) / sr);
@@ -87,49 +89,60 @@ function impulseResponse(ctx, sec, decay) {
 }
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
+// Engine/road bed level: shelf in dB below 220 Hz, gain linear.
+export const BED = { off: { shelf: -8, gain: 0.55 }, radio: { shelf: -12, gain: 0.45 } };
 
 export class AudioEngine {
-  constructor() { this.ready = false; this.radioOn = false; this.vol = 0.8; }
+  constructor() {
+    this.ready = false;
+    this.vol = 0.8;
+    this.track = DEFAULT_RADIO;
+    this.scene = 'menu';
+    this.hidden = false;
+    this.preview = false;
+    this.bgmStep = 0;
+  }
 
   async init() {
-    if (this.ctx) { if (this.ctx.state !== 'running') await this.ctx.resume(); return; }
+    if (!this.ctx) this._initGraph();
+    if (this.ctx.state !== 'running') await this.ctx.resume();
+  }
+
+  _initGraph() {
     const ctx = (this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }));
     this.noise = noiseBuffer(ctx, 3);
     const master = (this.master = ctx.createGain());
-    master.gain.value = this.vol;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
     master.connect(comp).connect(ctx.destination);
+    this.out = comp;
 
     // 車内/車外の音色切替用
     this.cabLP = ctx.createBiquadFilter();
     this.cabLP.type = 'lowpass'; this.cabLP.frequency.value = 12000; this.cabLP.Q.value = 0.5;
-    this.dry = ctx.createGain();
-    this.cabLP.connect(this.dry).connect(master);
+    this.cabLP.connect(master);
     // トンネル残響
     this.verb = ctx.createConvolver();
     this.verb.buffer = impulseResponse(ctx, 2.6, 3.2);
     this.verbSend = ctx.createGain(); this.verbSend.gain.value = 0;
     this.cabLP.connect(this.verbSend).connect(this.verb).connect(master);
     this.bus = this.cabLP;
+    // Continuous engine and road noise; its low end yields further while the radio plays.
+    this.bedShelf = ctx.createBiquadFilter();
+    this.bedShelf.type = 'lowshelf'; this.bedShelf.frequency.value = 220; this.bedShelf.gain.value = BED.off.shelf;
+    this.bedGain = ctx.createGain(); this.bedGain.gain.value = BED.off.gain;
+    this.bedShelf.connect(this.bedGain).connect(this.bus);
+    const bed = this.bedShelf;
 
     // エンジン
-    this.engineGain = ctx.createGain(); this.engineGain.gain.value = 0.55;
+    this.engineGain = ctx.createGain(); this.engineGain.gain.value = 0;
     this.engineTone = ctx.createBiquadFilter(); this.engineTone.type = 'lowpass'; this.engineTone.frequency.value = 2400;
-    this.engineTone.connect(this.engineGain).connect(this.bus);
-    try {
-      const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
-      await ctx.audioWorklet.addModule(url);
-      this.engine = new AudioWorkletNode(ctx, 'diesel', { outputChannelCount: [1] });
-      this.engine.connect(this.engineTone);
-      this.P = (n) => this.engine.parameters.get(n);
-    } catch (e) {
-      console.warn('AudioWorklet unavailable, fallback engine', e);
-      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 30;
-      const g = ctx.createGain(); g.gain.value = 0.25;
-      o.connect(g).connect(this.engineTone); o.start();
-      this.fallback = o;
-    }
+    this.engineTone.connect(this.engineGain).connect(bed);
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 30;
+    const g = ctx.createGain(); g.gain.value = 0.25;
+    o.connect(g).connect(this.engineTone); o.start();
+    this.fallback = o;
+    this._loadDiesel();
 
     // 連続ノイズ系
     const loopNoise = (type, f, q, gain) => {
@@ -140,17 +153,17 @@ export class AudioEngine {
       src.connect(flt).connect(g); src.start();
       return { src, flt, g };
     };
-    this.wind = loopNoise('lowpass', 500, 0.7, 0); this.wind.g.connect(this.bus);
-    this.tire = loopNoise('bandpass', 700, 0.8, 0); this.tire.g.connect(this.bus);
-    this.wet = loopNoise('highpass', 2500, 0.5, 0); this.wet.g.connect(this.bus);
+    this.wind = loopNoise('lowpass', 500, 0.7, 0); this.wind.g.connect(bed);
+    this.tire = loopNoise('bandpass', 700, 0.8, 0); this.tire.g.connect(bed);
+    this.wet = loopNoise('highpass', 2500, 0.5, 0); this.wet.g.connect(bed);
     this.rain = loopNoise('highpass', 4000, 0.4, 0); this.rain.g.connect(master);
     this.scrape = loopNoise('bandpass', 3200, 4, 0); this.scrape.g.connect(this.bus);
     this.skid = loopNoise('bandpass', 1100, 6, 0); this.skid.g.connect(this.bus);
-    this.hiss = loopNoise('bandpass', 5200, 3, 0); this.hiss.g.connect(this.bus);
+    this.hiss = loopNoise('bandpass', 5200, 3, 0); this.hiss.g.connect(bed);
     // ターボの笛
     this.turbo = ctx.createOscillator(); this.turbo.type = 'sine'; this.turbo.frequency.value = 2000;
     this.turboG = ctx.createGain(); this.turboG.gain.value = 0;
-    this.turbo.connect(this.turboG).connect(this.bus); this.turbo.start();
+    this.turbo.connect(this.turboG).connect(bed); this.turbo.start();
     // ホーン（持続）
     this.hornG = ctx.createGain(); this.hornG.gain.value = 0;
     const hornF = ctx.createBiquadFilter(); hornF.type = 'bandpass'; hornF.frequency.value = 900; hornF.Q.value = 0.7;
@@ -163,28 +176,123 @@ export class AudioEngine {
     hornF.connect(hornShape).connect(this.hornG).connect(master);
 
     // BGM バス
-    this.bgm = ctx.createGain(); this.bgm.gain.value = 0;
-    const radioF = ctx.createBiquadFilter(); radioF.type = 'bandpass'; radioF.frequency.value = 1400; radioF.Q.value = 0.35;
-    this.bgm.connect(radioF).connect(this.bus);
-    this.bgmNext = 0; this.bgmStep = 0;
+    this.radioMix = ctx.createGain(); this.radioMix.gain.value = 0;
+    const radioLow = ctx.createBiquadFilter(); radioLow.type = 'highpass'; radioLow.frequency.value = 125;
+    const radioHigh = ctx.createBiquadFilter(); radioHigh.type = 'lowpass'; radioHigh.frequency.value = 3200;
+    this.radioMix.connect(radioLow).connect(radioHigh).connect(master);
+    this._cutRadio();
+    this._cutEffects();
+    this._mixVolume();
     this.ready = true;
   }
 
-  setVolume(v) { this.vol = v; if (this.master) this.master.gain.value = v; }
+  async _loadDiesel() {
+    const ctx = this.ctx;
+    // Chromium treats a blob made by the standalone file as a different opaque origin.
+    const standalone = location.protocol === 'file:';
+    const url = standalone ? `data:text/javascript,${encodeURIComponent(WORKLET)}`
+      : URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    try {
+      await ctx.audioWorklet.addModule(url);
+      this.engine = new AudioWorkletNode(ctx, 'diesel', { outputChannelCount: [1] });
+      this.engine.connect(this.engineTone);
+      this.P = (n) => this.engine.parameters.get(n);
+      this.fallback.stop();
+      this.fallback.disconnect();
+      this.fallback = null;
+    } catch (e) {
+      console.warn('AudioWorklet unavailable, fallback engine', e);
+    } finally {
+      if (!standalone) URL.revokeObjectURL(url);
+    }
+  }
+
+  get canPlay() { return this.ready && this.ctx.state === 'running' && this.vol > 0 && !this.hidden && this.scene !== 'pause'; }
+
+  _mixVolume() {
+    if (!this.master) return;
+    this.master.gain.value = this.hidden || this.scene === 'pause' ? 0 : this.vol;
+  }
+
+  _cutEffects() {
+    if (this.ctx) {
+      this.fx?.disconnect();
+      this.cabFx?.disconnect();
+      this.fx = this.ctx.createGain();
+      this.cabFx = this.ctx.createGain();
+      this.fx.connect(this.master);
+      this.cabFx.connect(this.bus);
+      this.hornG.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.hornG.gain.value = 0;
+      this.duckUntil = this._yk = 0;
+    }
+    if (this.speechLine) {
+      window.speechSynthesis.cancel();
+      this.speechLine = null;
+    }
+  }
+
+  _cutRadio(reset = false) {
+    if (this.ctx) {
+      this.bgm?.disconnect();
+      this.bgm = this.ctx.createGain();
+      this.bgm.connect(this.radioMix);
+    }
+    this.bgmNext = null;
+    if (reset) this.bgmStep = 0;
+  }
+
+  setScene(scene) {
+    if (scene === this.scene) return;
+    const reset = scene === 'menu' || this.scene === 'menu';
+    this.scene = scene;
+    this.preview = false;
+    this._cutRadio(reset);
+    this._cutEffects();
+    this._mixVolume();
+  }
+
+  setHidden(hidden) {
+    this.hidden = hidden;
+    if (hidden) { this._cutRadio(); this._cutEffects(); }
+    this._mixVolume();
+  }
+
+  setVolume(v) {
+    if (this.vol === v) return;
+    this.vol = v;
+    if (!v) { this._cutRadio(); this._cutEffects(); }
+    this._mixVolume();
+  }
+
+  setTrack(track) {
+    if (track === this.track) return;
+    this.track = track;
+    this._cutRadio(true);
+  }
+
+  setPreview(on) {
+    if (on === this.preview) return;
+    this.preview = on;
+    this._cutRadio(true);
+  }
 
   announce(text) {
+    if (!this.canPlay) return;
     this.event({ type: 'cb' });
     const synth = window.speechSynthesis;
-    if (!this.vol || !synth || synth.speaking || synth.pending) return;
+    if (!synth || synth.speaking || synth.pending) return;
     const voice = synth.getVoices().find((v) => v.localService && /^ja(?:-|$)/i.test(v.lang));
     if (!voice) return; // The on-screen announcement also works without an offline Japanese voice.
     const line = new SpeechSynthesisUtterance(text);
-    line.voice = voice; line.lang = voice.lang; line.volume = this.vol;
+    line.voice = voice; line.lang = voice.lang; line.volume = this.vol * 0.85;
+    line.onend = line.onerror = () => { if (this.speechLine === line) this.speechLine = null; };
+    this.speechLine = line;
     synth.speak(line);
   }
 
   update(dt, st) {
-    if (!this.ready) return;
+    if (!this.canPlay) return;
     const t = this.ctx.currentTime;
     const k = 0.05;
     const v = Math.abs(st.v || 0);
@@ -196,7 +304,7 @@ export class AudioEngine {
     } else if (this.fallback) this.fallback.frequency.setTargetAtTime(st.rpm / 20, t, 0.03);
     const cab = !!st.cab;
     this.engineTone.frequency.setTargetAtTime(cab ? 1100 + st.load * 900 : 2600 + st.load * 1800, t, 0.1);
-    this.engineGain.gain.setTargetAtTime((cab ? 0.42 : 0.6) * (0.75 + st.load * 0.35), t, 0.1);
+    this.engineGain.gain.setTargetAtTime(st.engineOn === false ? 0 : (cab ? 0.42 : 0.6) * (0.75 + st.load * 0.35), t, 0.1);
     this.cabLP.frequency.setTargetAtTime(cab ? 3800 : 14000, t, 0.2);
     this.wind.g.gain.setTargetAtTime(Math.min(0.5, v * v * (cab ? 0.0002 : 0.00045)), t, k);
     this.wind.flt.frequency.setTargetAtTime(300 + v * 25, t, k);
@@ -210,14 +318,21 @@ export class AudioEngine {
     this.turboG.gain.setTargetAtTime(st.boost * (cab ? 0.012 : 0.02), t, 0.08);
     this.hiss.g.gain.setTargetAtTime(st.boost * 0.05, t, 0.08);
     this.verbSend.gain.setTargetAtTime(st.tunnel ? 0.55 : 0, t, 0.25);
-    this.master.gain.setTargetAtTime(st.paused ? this.vol * 0.25 : this.vol, t, 0.1);
-    if (this.radioOn) this._bgm();
+    const track = this.preview && this.track === 'off' ? DEFAULT_RADIO : this.track;
+    const radio = track !== 'off' && (this.scene === 'drive' || this.preview);
+    const mix = radio ? BED.radio : BED.off;
+    this.bedShelf.gain.setTargetAtTime(mix.shelf, t, 0.35);
+    this.bedGain.gain.setTargetAtTime(mix.gain, t, 0.35);
+    if (radio) {
+      this.radioMix.gain.setTargetAtTime(this.speechLine || t < this.duckUntil ? 0.14 : this.preview ? 0.55 : 0.48, t, 0.055);
+      this._bgm(RADIO_TRACKS[track]);
+    }
   }
 
   // 一発もの
-  _burst(dur, type, f, q, gain, dest = this.bus, attack = 0.005, rate = 1) {
-    const ctx = this.ctx, t = ctx.currentTime;
-    const src = ctx.createBufferSource(); src.buffer = this.noise; src.playbackRate.value = rate;
+  _burst(dur, type, f, q, gain, dest = this.cabFx, attack = 0.005, t = this.ctx.currentTime) {
+    const ctx = this.ctx;
+    const src = ctx.createBufferSource(); src.buffer = this.noise;
     const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f; flt.Q.value = q;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -225,7 +340,7 @@ export class AudioEngine {
     src.start(t, Math.random() * 2); src.stop(t + dur + 0.05);
     return { flt, t };
   }
-  _tone(f, dur, type = 'sine', gain = 0.2, dest = this.bus, f2 = null, delay = 0) {
+  _tone(f, dur, type = 'sine', gain = 0.2, dest = this.cabFx, f2 = null, delay = 0) {
     const ctx = this.ctx, t = ctx.currentTime + delay;
     const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t);
     if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur);
@@ -235,62 +350,84 @@ export class AudioEngine {
   }
 
   event(e) {
-    if (!this.ready) return;
+    if (!this.canPlay) return;
     switch (e.type) {
       case 'air': { // エアブレーキの「プシュー」
-        const b = this._burst(e.soft ? 0.5 : 1.1, 'highpass', 1800, 0.6, e.soft ? 0.12 : 0.3, this.bus, 0.01);
+        const b = this._burst(e.soft ? 0.5 : 1.1, 'highpass', 1800, 0.6, e.soft ? 0.12 : 0.3, this.cabFx, 0.01);
         b.flt.frequency.exponentialRampToValueAtTime(900, b.t + 1);
         break;
       }
       case 'blowoff': {
-        const b = this._burst(0.7, 'bandpass', 3500, 1.2, 0.18 * Math.min(1, e.amount + 0.3), this.bus, 0.01);
+        const b = this._burst(0.7, 'bandpass', 3500, 1.2, 0.18 * Math.min(1, e.amount + 0.3), this.cabFx, 0.01);
         b.flt.frequency.exponentialRampToValueAtTime(1200, b.t + 0.6);
         break;
       }
       case 'shift': this._burst(0.12, 'lowpass', 500, 1, 0.12); break;
       case 'grind': this._burst(0.35, 'bandpass', 2400, 8, 0.25); this._tone(180, 0.3, 'sawtooth', 0.08); break;
-      case 'reverse': this._tone(1100, 0.25, 'square', 0.04); this._tone(1100, 0.25, 'square', 0.04, this.bus, null, 0.5); break;
+      case 'reverse': this._tone(1100, 0.25, 'square', 0.04); this._tone(1100, 0.25, 'square', 0.04, this.cabFx, null, 0.5); break;
       case 'impact': {
         const s = Math.min(1, e.strength / 12);
         this._burst(0.25 + s * 0.6, 'lowpass', 900 + s * 2500, 0.7, 0.3 + s * 0.6);
-        this._tone(70, 0.4 + s * 0.4, 'sine', 0.3 + s * 0.5, this.bus, 35);
-        if (e.kind !== 'rail') this._burst(0.5, 'highpass', 4000, 1, 0.2 * s + 0.05, this.bus, 0.02); // ガラス
+        this._tone(70, 0.4 + s * 0.4, 'sine', 0.3 + s * 0.5, this.cabFx, 35);
+        if (e.kind !== 'rail') this._burst(0.5, 'highpass', 4000, 1, 0.2 * s + 0.05, this.cabFx, 0.02); // ガラス
         break;
       }
       case 'rollover':
-        this._burst(2.5, 'lowpass', 1500, 0.5, 0.9, this.bus, 0.05);
-        this._tone(55, 2, 'sine', 0.8, this.bus, 30);
+        this._burst(2.5, 'lowpass', 1500, 0.5, 0.9, this.cabFx, 0.05);
+        this._tone(55, 2, 'sine', 0.8, this.cabFx, 30);
         break;
       case 'carHorn':
         this._tone(415, 0.35, 'square', 0.05); this._tone(523, 0.35, 'square', 0.04);
         break;
       case 'rivalHorn': this.airHorn(0.9, [233, 294, 349]); break;
-      case 'cb': this._burst(0.18, 'bandpass', 1700, 1.5, 0.2, this.master); break;
-      case 'orbis': this._burst(0.05, 'highpass', 6000, 1, 0.3, this.master); break;
-      case 'blink': this._burst(0.035, 'bandpass', e.on ? 2600 : 1800, 5, 0.16, this.master, 0.002); break;
+      case 'cb': this._duck(0.65); this._burst(0.18, 'bandpass', 1700, 1.5, 0.2, this.fx); break;
+      case 'orbis': this._burst(0.05, 'highpass', 6000, 1, 0.3, this.fx); break;
+      case 'blink': this._burst(0.035, 'bandpass', e.on ? 2600 : 1800, 5, 0.16, this.fx, 0.002); break;
       case 'draft':
         this._burst(0.45, 'bandpass', 950, 1, 0.13);
-        this._tone(NOTE(76), 0.22, 'sine', 0.07, this.master, null, 0.08);
+        this._tone(NOTE(76), 0.22, 'sine', 0.07, this.fx, null, 0.08);
         break;
       case 'fade': break;
-      case 'money': [0, 0.08, 0.16].forEach((d, i) => this._tone(NOTE(84 + i * 4), 0.25, 'triangle', 0.1, this.master, null, d)); break;
-      case 'ui': this._tone(NOTE(81), 0.08, 'triangle', 0.08, this.master); break;
-      case 'start': [0, 1, 2].forEach((d) => this._tone(NOTE(72), 0.25, 'square', 0.06, this.master, null, d)); this._tone(NOTE(84), 0.6, 'square', 0.08, this.master, null, 3); break;
+      case 'money': this._chime([84, 88, 92], 0.08); break;
+      case 'ui': this._tone(NOTE(81), 0.08, 'triangle', 0.08, this.fx); break;
+      case 'count':
+        this._duck(e.go ? 0.65 : 0.35);
+        this._tone(NOTE(e.go ? 84 : 72), e.go ? 0.48 : 0.20, 'square', 0.065, this.fx);
+        break;
+      case 'split':
+        this._duck(0.8);
+        this._chime(e.won ? [72, 76, 81] : [70, 65], 0.10);
+        break;
+      case 'lead':
+        this._duck(0.85);
+        this._chime([64, 69, 72, 76], 0.075);
+        break;
+      case 'raceFinish':
+        this._duck(1.25);
+        this._chime(e.won ? [69, 76, 81, 84] : [69, 64, 57], 0.15);
+        break;
     }
   }
 
+  _duck(seconds) { this.duckUntil = Math.max(this.duckUntil, this.ctx.currentTime + seconds); }
+
+  _chime(notes, spacing) {
+    notes.forEach((note, i) => this._tone(NOTE(note), i === notes.length - 1 ? 0.36 : 0.20, 'triangle', 0.11, this.fx, null, i * spacing));
+  }
+
   horn(on) {
-    if (!this.ready) return;
+    if (!this.canPlay) return;
     const t = this.ctx.currentTime;
     this.hornG.gain.setTargetAtTime(on ? 0.22 : 0, t, on ? 0.015 : 0.05);
   }
 
   airHorn(dur, freqs, delay = 0) {
+    if (!this.canPlay) return;
     const ctx = this.ctx, t = ctx.currentTime + delay;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.03); g.gain.setValueAtTime(0.16, t + dur - 0.05); g.gain.linearRampToValueAtTime(0, t + dur);
     const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1000; f.Q.value = 0.8;
-    f.connect(g).connect(this.master);
+    f.connect(g).connect(this.fx);
     for (const fr of freqs) {
       const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr;
       o.connect(f); o.start(t); o.stop(t + dur + 0.05);
@@ -299,7 +436,7 @@ export class AudioEngine {
 
   // 5連ヤンキーホーン（オリジナルのフレーズ）
   yankee(style = 0) {
-    if (!this.ready || this._yk > this.ctx.currentTime) return;
+    if (!this.canPlay || this._yk > this.ctx.currentTime) return;
     const P = [
       [[69, 0.18], [72, 0.18], [74, 0.18], [76, 0.36], [74, 0.18], [72, 0.5]],
       [[64, 0.16], [69, 0.16], [72, 0.16], [76, 0.16], [77, 0.32], [76, 0.16], [72, 0.16], [69, 0.55]],
@@ -318,50 +455,42 @@ export class AudioEngine {
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.17, t + 0.025); g.gain.setValueAtTime(0.17, t + dur - 0.03); g.gain.linearRampToValueAtTime(0, t + dur);
     const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.setValueAtTime(900, t); flt.frequency.linearRampToValueAtTime(2600, t + 0.06); flt.Q.value = 2;
-    flt.connect(g).connect(this.master);
+    flt.connect(g).connect(this.fx);
     for (const m of [1, 1.004]) {
       const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f * m;
       o.connect(flt); o.start(t); o.stop(t + dur + 0.05);
     }
   }
 
-  // ---- ラジオ（オリジナルの演歌風BGM・ヨナ抜き短音階） ----
-  toggleRadio() {
-    this.radioOn = !this.radioOn;
-    if (!this.ready) return this.radioOn;
-    this.bgm.gain.setTargetAtTime(this.radioOn ? 0.5 : 0, this.ctx.currentTime, 0.3);
-    if (this.radioOn) { this.bgmNext = this.ctx.currentTime + 0.3; this.event({ type: 'cb' }); }
-    return this.radioOn;
-  }
-  _bgm() {
+  _bgm(track) {
     const ctx = this.ctx;
-    const beat = 60 / 72 / 2; // 8分音符
-    // A ヨナ抜き短音階: A B C E F
-    const SC = [57, 59, 60, 64, 65, 69, 71, 72, 76, 77, 81];
-    const CH = [[45, 52, 57, 60], [50, 57, 62, 65], [52, 56, 59, 64], [45, 52, 57, 60], [41, 48, 53, 57], [50, 57, 62, 65], [52, 56, 59, 64], [45, 52, 57, 64]];
-    const MEL = [
-      [7, 2], [6, 1], [5, 1], [6, 2], [4, 2], [5, 3], [3, 1], [4, 4],
-      [3, 2], [4, 1], [5, 1], [7, 2], [6, 2], [5, 2], [4, 2], [3, 4],
-      [5, 2], [7, 1], [8, 1], [9, 2], [8, 2], [7, 3], [6, 1], [7, 4],
-      [6, 2], [5, 1], [4, 1], [3, 2], [2, 2], [3, 3], [1, 1], [0, 4],
-    ];
-    while (this.bgmNext < ctx.currentTime + 0.4) {
+    const now = ctx.currentTime, beat = 30 / track.bpm;
+    // Drop stale time after a stalled frame instead of playing all missed notes at once.
+    if (this.bgmNext === null || this.bgmNext < now) this.bgmNext = now + 0.035;
+    while (this.bgmNext < now + 0.16) {
       const t = this.bgmNext, step = this.bgmStep;
-      const bar = Math.floor(step / 8) % CH.length, pos = step % 8;
-      const ch = CH[bar];
-      if (pos % 2 === 0) this._pluck(NOTE(ch[0] - (pos === 4 ? -7 : 0)), beat * 2, t, 0.25);
-      if (pos === 2 || pos === 6) for (const n of ch.slice(1)) this._pluck(NOTE(n), beat * 1.5, t, 0.07);
-      // メロディ
-      if (!this._mel || this._melLeft <= 0) {
-        this._mi = ((this._mi ?? -1) + 1) % MEL.length;
-        const [deg, len] = MEL[this._mi];
-        this._melLeft = len;
-        this._lead(NOTE(SC[deg]), beat * len * 0.98, t);
-        this._mel = true;
+      const bar = Math.floor(step / 8), pos = step % 8;
+      const [root, ...chord] = track.chords[bar];
+      const chorus = bar >= track.chorus;
+      if (track.chorus === undefined) {
+        if (pos % 2 === 0) this._pluck(NOTE(root + (pos === 4 ? 7 : 0)), beat * 2, t, 0.25);
+        if (pos === 2 || pos === 6) for (const n of chord) this._pluck(NOTE(n), beat * 1.5, t, 0.07);
+        if (pos === 0 || pos === 4) this._drum(t, pos === 0 ? 0.3 : 0.18);
+      } else {
+        if (pos !== 7 || chorus) {
+          const bass = [0, 0, 12, 0, 7, 0, 12, 7][pos];
+          this._pluck(NOTE(root + bass), beat * 0.82, t, pos % 2 === 0 ? 0.23 : 0.12);
+        }
+        if (pos === 2 || pos === 6 || (chorus && pos === 3)) {
+          for (const n of chord) this._pluck(NOTE(n), beat * (chorus ? 1.65 : 0.65), t, 0.065);
+        }
+        if (pos === 0 || pos === 4 || (chorus && pos === 7)) this._drum(t, 0.21);
+        if (pos === 2 || pos === 6) this._burst(0.13, 'bandpass', 1450, 0.7, 0.12, this.bgm, 0.003, t);
+        if (pos % 2 === 1) this._burst(0.055, 'highpass', 2300, 0.7, 0.045, this.bgm, 0.002, t);
       }
-      this._melLeft--;
-      if (pos === 0 || pos === 4) this._drum(t, pos === 0 ? 0.3 : 0.18);
-      this.bgmStep++;
+      const note = track.notes.get(step);
+      if (note) this._lead(NOTE(note[0]), beat * note[1] * 0.98, t, track.chorus !== undefined, chorus);
+      this.bgmStep = (step + 1) % (track.chords.length * 8);
       this.bgmNext += beat;
     }
   }
@@ -374,13 +503,13 @@ export class AudioEngine {
     o.connect(g); o2.connect(g2).connect(g); g.connect(this.bgm);
     o.start(t); o2.start(t); o.stop(t + dur); o2.stop(t + dur);
   }
-  _lead(f, dur, t) {
+  _lead(f, dur, t, neon, chorus) {
     const ctx = this.ctx;
-    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+    const o = ctx.createOscillator(); o.type = neon && !chorus ? 'triangle' : 'sawtooth'; o.frequency.value = f;
     const lfo = ctx.createOscillator(); lfo.frequency.value = 5.2;
     const lg = ctx.createGain(); lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.012, t + Math.min(dur, 0.6));
     lfo.connect(lg).connect(o.frequency);
-    const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 1800; flt.Q.value = 1;
+    const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = chorus ? 2500 : 1800; flt.Q.value = 1;
     const g = ctx.createGain();
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.13, t + 0.05); g.gain.setValueAtTime(0.13, t + dur * 0.8); g.gain.linearRampToValueAtTime(0, t + dur);
     o.connect(flt).connect(g).connect(this.bgm);

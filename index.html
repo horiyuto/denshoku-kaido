@@ -56,6 +56,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 .battle-signal { margin-top: 4px; color: #9af7af; font-size: 13px; }
 .lamps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
 .lamp { font-size: 11px; padding: 2px 6px; border-radius: 3px; background: rgba(255,255,255,.06); color: #555b66; border: 1px solid #2c313a; text-shadow: none; }
+.hud-radio:not(.on) { color: #d3dae6; border-color: #687485; }
 .lamp.on { color: #1a0d00; background: #ffb02a; border-color: #ffd27a; box-shadow: 0 0 8px #ff9a20; }
 .lamp.blue.on { background: #3d8bff; color: #fff; border-color: #9cc2ff; box-shadow: 0 0 8px #3d8bff; }
 .lamp.green.on { background: #3ee08a; color: #002a10; border-color: #a6ffd0; box-shadow: 0 0 8px #3ee08a; }
@@ -86,6 +87,17 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 .hud-cb.on { opacity: 1; transform: none; }
 .hud-cb .who { font-size: 12px; color: #7fffb0; margin-bottom: 2px; }
 .hud-cb .text { font-family: var(--mincho); font-size: 18px; color: #f2fff6; min-height: 1.3em; }
+.hud-race {
+  position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%);
+  width: max-content; max-width: 46vw; padding: 6px 14px; text-align: center;
+  color: #76ffe3; background: #080e1ef2; border: 1px solid currentColor; border-radius: 8px;
+  box-shadow: 0 4px 16px #0008; opacity: 0; transition: opacity .16s;
+}
+.hud-race.on { opacity: 1; }
+.hud-race.loss { color: #ff9ca7; }
+.hud-race.lead { color: var(--gold2); }
+.hud-race strong { display: block; font-size: clamp(14px, 3vmin, 24px); }
+.hud-race small { color: #fff; font-size: clamp(11px, 2.4vmin, 15px); }
 @keyframes blink { from { opacity: 1; } to { opacity: .35; } }
 
 /* ===== メニュー共通 ===== */
@@ -217,6 +229,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
   #touch-controls .horn { color: var(--gold2); border-color: var(--gold); }
   #touch-controls .brake { color: #ffdbd8; border-color: #e57e70; }
   #touch-controls .held { background: #705019; color: white; border-color: #ffdf87; }
+  #touch-controls .touch-radio {
+    position: absolute; right: var(--edge-r); top: calc(var(--edge-t) + 48px);
+    width: 72px; border-color: var(--gold); color: var(--gold2);
+  }
+  .touch-radio small { display: block; font-size: 11px; }
+  #touch-controls .touch-radio.tuned { color: #bfffee; border-color: #68e2c6; background: #133a38; }
   .touch-help { display: inline; } .desktop-help { display: none; }
 
   .screen:not(.garage) { overflow-y: auto; overscroll-behavior: contain; justify-content: safe center; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); }
@@ -250,12 +268,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
   .hud-clock { font-size: 19px; } .hud-dest, .hud-deadline { font-size: 11px; } .hud-cargo { display: none; }
   .hud-bl { left: var(--edge-l); bottom: calc(var(--edge-b) + 59px); padding: 3px 5px; width: auto; max-width: 48vw; }
   .hud-bl .lamps, .hud-tr, .gauge, .gear { display: none; }
-  .delivery-hud .hud-tr { display: block; top: calc(var(--edge-t) + 44px); right: calc(var(--edge-r) + 88px); }
+  .delivery-hud .hud-tr { display: block; top: calc(var(--edge-t) + 96px); right: var(--edge-r); }
   .delivery-hud .limit-sign { width: 34px; height: 34px; border-width: 4px; font: 700 15px/26px var(--font); }
   .delivery-hud .hud-zone, .delivery-hud .hud-money { display: none; }
   .battle-cargo, .battle-signal { font-size: 12px; } .battle-signal { margin: 0; }
   .stat { grid-template-columns: auto 28px auto; font-size: 10px; gap: 4px; margin-bottom: 2px; }
-  .hud-br { right: var(--edge-r); top: calc(var(--edge-t) + 48px); bottom: auto; }
+  .hud-br { right: calc(var(--edge-r) + 79px); top: calc(var(--edge-t) + 54px); bottom: auto; }
   .digital { position: static; font-size: 22px; } .digital::after { content: ' km/h'; font: 12px var(--font); color: #eee; }
   .hud-progress { bottom: calc(var(--edge-b) + 3px); width: min(32vw,360px); }
   .hud-progress .tick span { display: none; } .hud-rival { font-size: 12px; margin-top: 5px; }
@@ -267,17 +285,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 }
 @media (max-width: 640px) and (orientation: portrait) {
   .garage-panel { top: 30%; right: var(--edge-r); width: auto; }
-  .hud-progress { top: calc(var(--edge-t) + 92px); bottom: auto; width: 60vw; }
+  .hud-progress { top: calc(var(--edge-t) + 96px); bottom: auto; width: 60vw; }
   .hud-bl { max-width: 48vw; }
   .hud-cb { top: calc(var(--edge-t) + 127px); max-width: 66vw; }
   .hud-center.small { top: calc(var(--edge-t) + 147px); }
   #hud:has(.hud-center.small.on) .hud-cb { visibility: hidden; }
+  .hud-race { top: auto; bottom: calc(var(--edge-b) + 126px); transform: translateX(-50%); max-width: 82vw; }
 }
 .screen.title { overflow-y: auto; background: linear-gradient(0deg,#050814ed,transparent 48%,#070a19aa); }
 .title-box { gap: 10px; margin: 5vh 0 0; width: 94%; }
 .title-logo { font-size: clamp(56px,16vw,94px); }
 .title-form { margin-top: 38vh; }
 .title-btns { flex-wrap: wrap; justify-content: center; }
+.title-audio { display: grid; justify-items: center; gap: 4px; text-align: center; color: #dfecf8; }
 .title-help { max-width: 38em; border: 1px solid #ffffff38; background: #070d19e8; }
 .title-help summary { color: var(--gold2); cursor: pointer; font-weight: bold; padding: 5px 16px; }
 .title-help[open] { text-align: left; }
@@ -323,10 +343,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
 }
 @media (max-width: 640px) and (orientation: portrait) {
   #touch-controls .lane { width: min(16vw,74px); height: 62px; }
-  .hud-tl { max-width: 55vw; }
+  .hud-tl { max-width: 51vw; }
   .hud-bl { bottom: calc(var(--edge-b) + 68px); }
-  #hud:not(.delivery-hud) .hud-progress { top: calc(var(--edge-t) + 81px); width: 78vw; }
-  .hud-cb { top: calc(var(--edge-t) + 131px); }
+  #hud:not(.delivery-hud) .hud-progress { top: calc(var(--edge-t) + 96px); width: 78vw; }
+  .hud-cb { top: calc(var(--edge-t) + 146px); }
 }
 </style>
 </head>
@@ -341,6 +361,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color:
     <button data-code="KeyC">視点</button>
     <button data-code="KeyP" aria-label="ポーズ">Ⅱ</button>
   </div>
+  <button class="touch-radio" data-code="KeyM">ラジオ<small>演歌</small></button>
   <div class="touch-gears">
     <button data-mode="manual" data-code="KeyQ" aria-label="シフトダウン">段−</button>
     <button data-mode="manual" data-code="KeyE" aria-label="シフトアップ">段＋</button>
