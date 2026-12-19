@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import { buildDecoTruck } from './truckModel.js';
+import { buildDecoTruck, setGlowQuality, setLightStreaks } from './truckModel.js';
 import { driveLighting, makeSky } from './env.js';
 import { makeTextPlate } from './textures.js';
 
@@ -151,6 +151,9 @@ export class Garage {
   render() {
     const g = this.gfx;
     this.mirror.visible = g.quality > 0;
+    // 低画質では鏡面の床を省くため、濡れた床への電飾の映り込みを筋で描く
+    setLightStreaks(this.assets, g.quality > 0 ? 0 : 0.8);
+    setGlowQuality(this.assets, g.quality);
     if (this.camera.aspect !== g.w / g.h) { this.camera.aspect = g.w / g.h; this.camera.updateProjectionMatrix(); }
     g.render(this.scene, this.camera);
   }
