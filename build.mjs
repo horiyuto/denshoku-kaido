@@ -1,5 +1,5 @@
 import * as esbuild from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 
 const watch = process.argv.includes('--watch');
 const opts = {
@@ -24,6 +24,8 @@ function inline() {
 }
 
 mkdirSync('dist', { recursive: true });
+// BGM recordings are loaded next to the HTML (dist/audio, and audio/ on GitHub Pages).
+cpSync('audio', 'dist/audio', { recursive: true });
 if (watch) {
   const ctx = await esbuild.context({ ...opts, plugins: [{ name: 'inline', setup(b) { b.onEnd((r) => { if (!r.errors.length) inline(); }); } }] });
   await ctx.watch();

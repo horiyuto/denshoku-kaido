@@ -2,3 +2,7 @@ node_modules/
 dist/
 _site/
 *.zip
+tools/bgm/stems/
+tools/bgm/out/
+tools/bgm/.venv/
+__pycache__/

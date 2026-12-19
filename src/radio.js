@@ -29,7 +29,31 @@ const neon = {
   ],
 };
 
-for (const track of [enka, neon]) {
+// 「街道ロック」: an original recording shipped as audio/kaido-rock.mp3 (intro 0–9.6 s, then the
+// 9.6–108.8 s body loops). The note data below is a synthesized stand-in of the same song, used only
+// when the recording cannot be loaded (for example when the HTML is opened directly from disk).
+const rock = {
+  label: '街道ロック', short: 'ロック', bpm: 150, chorus: 8,
+  song: { url: 'audio/kaido-rock.mp3', loopStart: 9.6, loopEnd: 108.8, gain: 0.65 },
+  chords: [
+    [45, 52, 57, 60], [45, 52, 57, 60], [50, 57, 62, 65], [45, 52, 57, 60],
+    [41, 53, 57, 60], [43, 55, 59, 62], [40, 52, 56, 62], [45, 52, 57, 60],
+    [41, 53, 57, 60], [43, 55, 59, 62], [40, 52, 55, 59], [45, 52, 57, 60],
+    [50, 57, 62, 65], [43, 55, 59, 62], [40, 52, 56, 62], [45, 52, 57, 64],
+  ],
+  melody: [
+    [0, 2], [64, 1], [69, 1], [71, 1], [72, 2], [71, 1], [69, 5], [0, 3],
+    [0, 1], [74, 1], [77, 1], [76, 1], [74, 2], [72, 1], [74, 1], [76, 5], [0, 3],
+    [0, 1], [72, 1], [77, 1], [76, 1], [74, 1], [72, 1], [69, 2], [71, 1], [72, 1], [74, 3], [0, 3],
+    [0, 1], [76, 1], [74, 1], [72, 1], [71, 2], [68, 2], [69, 6], [0, 2],
+    [81, 3], [79, 1], [81, 2], [84, 2], [83, 3], [81, 1], [79, 4],
+    [79, 3], [77, 1], [79, 2], [83, 2], [81, 6], [76, 2],
+    [77, 3], [76, 1], [77, 2], [81, 2], [79, 3], [77, 1], [76, 2], [74, 2],
+    [76, 1], [80, 1], [83, 2], [86, 2], [84, 1], [83, 1], [81, 8],
+  ],
+};
+
+for (const track of [rock, enka, neon]) {
   let step = 0;
   track.notes = new Map();
   for (const [note, length] of track.melody) {
@@ -38,8 +62,8 @@ for (const track of [enka, neon]) {
   }
 }
 
-export const DEFAULT_RADIO = 'enka';
-const choices = [DEFAULT_RADIO, 'neon', 'off'];
-export const RADIO_TRACKS = { enka, neon, off: { label: 'OFF', short: 'OFF' } };
+export const DEFAULT_RADIO = 'rock';
+const choices = [DEFAULT_RADIO, 'enka', 'neon', 'off'];
+export const RADIO_TRACKS = { rock, enka, neon, off: { label: 'OFF', short: 'OFF' } };
 export const radioChoice = (id) => choices.includes(id) ? id : DEFAULT_RADIO;
 export const nextRadio = (id) => choices[(choices.indexOf(radioChoice(id)) + 1) % choices.length];
