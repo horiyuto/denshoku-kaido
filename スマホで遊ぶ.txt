@@ -20,6 +20,7 @@ https://horiyuto.github.io/denshoku-kaido/
 無視する運転手もいて、隣が埋まっている場合も車線は譲れません。
 Ⅱ でポーズ。手動アクセル・画質・音量・ミラーを切り替えられます。
 PCだけで遊ぶ場合は dist 内の dekotora.html をブラウザーで開きます。
+この開き方では BGM「街道ロック」は内蔵の簡易演奏になります。録音版は上のURLか start-mobile.bat で聴けます。
 
 原作の参考資料（初代PS版『爆走デコトラ伝説 ～男一匹夢街道～』）
 発売当時の操作紹介：https://annex.2mk.org/review/game/bakuso-deckotora-densetsu/

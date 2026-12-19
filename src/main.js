@@ -23,7 +23,7 @@ function newState(name) {
   return {
     name, money: 200000, fame: 0, stage: 0, lap: 1, config: { ...DEFAULT_CONFIG }, owned,
     damage: 0, wins: [], splitBests: [], jobSeed: 1,
-    settings: { classic: true, simpleSteer: true, autoThrottle: true, auto: true, autoSteer: true, quality: touchFirst ? 0 : 2, volume: 0.8, mirror: !touchFirst, radio: DEFAULT_RADIO },
+    settings: { classic: true, simpleSteer: true, autoThrottle: true, auto: true, autoSteer: true, quality: touchFirst ? 0 : 2, volume: 0.8, mirror: !touchFirst, radio: DEFAULT_RADIO, radioRev: 2 },
   };
 }
 
@@ -32,7 +32,10 @@ function load() {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (!s || !s.name) return null;
     const d = newState(s.name);
-    return { ...d, ...s, config: { ...d.config, ...s.config }, owned: { ...d.owned, ...s.owned }, settings: { ...d.settings, ...s.settings } };
+    const settings = { ...d.settings, ...s.settings };
+    // Saves from before 街道ロック only stored the old default station; move them to the new song once.
+    if (!s.settings?.radioRev && s.settings?.radio === 'enka') settings.radio = DEFAULT_RADIO;
+    return { ...d, ...s, config: { ...d.config, ...s.config }, owned: { ...d.owned, ...s.owned }, settings };
   } catch { return null; }
 }
 
@@ -55,6 +58,7 @@ class Game {
     this.input = new Input(document.getElementById('touch-controls'));
     this.garage = new Garage(this.gfx, this.assets);
     this.applySettings();
+    this.audio.prefetch();
     this.mode = 'menu';
     this.drive = null;
     const unlock = () => {

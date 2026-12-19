@@ -45,11 +45,61 @@ test('radio resumes without backfilling stale notes or keeping the previous arra
   assert.equal(audio.bgmNext, null);
 });
 
-test('saves without a valid station start with the original and the cycle includes OFF', () => {
-  assert.equal(radioChoice(undefined), 'enka');
-  assert.equal(radioChoice('constructor'), 'enka');
+test('saves without a valid station start with the recorded song and the cycle includes OFF', () => {
+  assert.equal(radioChoice(undefined), 'rock');
+  assert.equal(radioChoice('constructor'), 'rock');
   assert.equal(radioChoice('off'), 'off');
+  assert.equal(nextRadio('rock'), 'enka');
   assert.equal(nextRadio('enka'), 'neon');
   assert.equal(nextRadio('neon'), 'off');
-  assert.equal(nextRadio('off'), 'enka');
+  assert.equal(nextRadio('off'), 'rock');
+});
+
+test('the recorded song keeps one looping source, resumes where it stopped and restarts on a new run', () => {
+  const audio = new AudioEngine();
+  const node = () => new Proxy(() => {}, { get: (f, k) => (f[k] ??= node()), apply: () => node() });
+  const gain = () => ({ gain: { value: 1, setValueAtTime() {}, setTargetAtTime(v) { this.value = v; } }, connect: (n) => n, disconnect() {} });
+  const sources = [];
+  audio.ctx = {
+    state: 'running', currentTime: 0, createGain: gain,
+    createBufferSource() { const s = { connect: (n) => n, start(_, offset) { this.from = offset; }, stop() { this.stopped = true; } }; sources.push(s); return s; },
+  };
+  for (const k of ['P', 'engineTone', 'engineGain', 'cabLP', 'wind', 'tire', 'wet', 'rain', 'scrape', 'skid', 'turbo', 'turboG', 'hiss',
+    'verbSend', 'bedShelf', 'bedGain', 'radioMix', 'hornG', 'bus']) audio[k] = node();
+  audio.master = gain(); audio.songMix = gain(); audio.ready = true;
+  const { song } = RADIO_TRACKS.rock;
+  const entry = { state: 'ready', buffer: {} };
+  audio.songs.set(song.url, entry);
+  const drive = () => audio.update(0.016, { rpm: 600, load: 0, boost: 0, v: 0, slide: 0 });
+
+  audio.setScene('drive');
+  drive(); drive();
+  assert.equal(sources.length, 1, 'repeated frames never add a second source');
+  assert.deepEqual([sources[0].from, sources[0].loop, sources[0].loopStart, sources[0].loopEnd], [0, true, song.loopStart, song.loopEnd]);
+  assert.ok(audio.songMix.gain.value > 0);
+
+  audio.ctx.currentTime = 120;
+  audio.setScene('pause');
+  assert.ok(sources[0].stopped);
+  drive();
+  assert.equal(sources.length, 1, 'nothing plays while paused');
+  audio.setScene('drive');
+  drive();
+  assert.equal(sources.length, 2);
+  assert.ok(Math.abs(sources[1].from - (song.loopStart + (120 - song.loopStart) % (song.loopEnd - song.loopStart))) < 1e-9,
+    'a wrapped position resumes inside the loop');
+
+  audio.setScene('menu'); audio.setScene('drive');
+  drive();
+  assert.ok(sources[1].stopped);
+  assert.equal(sources.length, 3);
+  assert.equal(sources[2].from, 0, 'a new run starts from the intro');
+
+  let fallback = 0;
+  audio._bgm = (station) => { if (station === RADIO_TRACKS.rock) fallback++; };
+  entry.state = 'failed';
+  audio.setTrack('enka'); audio.setTrack('rock');
+  drive();
+  assert.equal(sources.length, 3, 'a failed download does not start the recording');
+  assert.equal(fallback, 1, 'the synthesized arrangement plays instead');
 });

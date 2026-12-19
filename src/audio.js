@@ -101,11 +101,45 @@ export class AudioEngine {
     this.hidden = false;
     this.preview = false;
     this.bgmStep = 0;
+    // Recorded songs: url -> { state: 'loading' | 'ready' | 'failed', data, buffer }
+    this.songs = new Map();
+    this.songSrc = null;
+    this.songPos = 0;
   }
 
   async init() {
     if (!this.ctx) this._initGraph();
     if (this.ctx.state !== 'running') await this.ctx.resume();
+  }
+
+  // Starts downloading the recording of a station early; playback still waits for a user gesture.
+  prefetch(track = this.track) {
+    const song = RADIO_TRACKS[track]?.song;
+    if (!song || this.songs.has(song.url)) return;
+    const entry = { state: 'loading', data: null, buffer: null };
+    this.songs.set(song.url, entry);
+    fetch(song.url)
+      .then((res) => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.arrayBuffer(); })
+      .then((data) => { entry.data = data; this._decodeSongs(); })
+      .catch((e) => this._songFailed(entry, e));
+  }
+
+  _decodeSongs() {
+    if (!this.ctx) return;
+    for (const entry of this.songs.values()) {
+      if (!entry.data) continue;
+      const data = entry.data;
+      entry.data = null;
+      // Older Safari only reports through the callbacks.
+      new Promise((resolve, reject) => this.ctx.decodeAudioData(data, resolve, reject)?.then?.(resolve, reject))
+        .then((buffer) => { entry.buffer = buffer; entry.state = 'ready'; })
+        .catch((e) => this._songFailed(entry, e));
+    }
+  }
+
+  _songFailed(entry, e) {
+    entry.state = 'failed';
+    console.warn('BGMの音源を読み込めませんでした。内蔵の演奏で代用します。', e);
   }
 
   _initGraph() {
@@ -180,10 +214,14 @@ export class AudioEngine {
     const radioLow = ctx.createBiquadFilter(); radioLow.type = 'highpass'; radioLow.frequency.value = 125;
     const radioHigh = ctx.createBiquadFilter(); radioHigh.type = 'lowpass'; radioHigh.frequency.value = 3200;
     this.radioMix.connect(radioLow).connect(radioHigh).connect(master);
+    // Recorded songs keep their full range; only the station level and ducking apply.
+    this.songMix = ctx.createGain(); this.songMix.gain.value = 0;
+    this.songMix.connect(master);
     this._cutRadio();
     this._cutEffects();
     this._mixVolume();
     this.ready = true;
+    this._decodeSongs();
   }
 
   async _loadDiesel() {
@@ -237,9 +275,45 @@ export class AudioEngine {
       this.bgm?.disconnect();
       this.bgm = this.ctx.createGain();
       this.bgm.connect(this.radioMix);
+      this._stopSong();
     }
     this.bgmNext = null;
-    if (reset) this.bgmStep = 0;
+    if (reset) { this.bgmStep = 0; this.songPos = 0; }
+  }
+
+  _stopSong() {
+    const src = this.songSrc;
+    if (!src) return;
+    this.songSrc = null;
+    this.songPos = this._songPosition(src);
+    const t = this.ctx.currentTime;
+    src.out.gain.setTargetAtTime(0, t, 0.012);
+    try { src.stop(t + 0.08); } catch { /* already stopped */ }
+    src.onended = () => src.out.disconnect();
+  }
+
+  // Song time of a playing source, folded into the loop once it has wrapped.
+  _songPosition(src) {
+    const p = src.offset + Math.max(0, this.ctx.currentTime - src.startedAt);
+    return p < src.loopEnd ? p : src.loopStart + (p - src.loopStart) % (src.loopEnd - src.loopStart);
+  }
+
+  // At most one source plays; every start goes through here and only while the station may sound.
+  _song(song, buffer) {
+    if (this.songSrc) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.loopStart = song.loopStart;
+    src.loopEnd = song.loopEnd;
+    src.out = ctx.createGain();
+    if (this.songPos > 0) { src.out.gain.setValueAtTime(0, t); src.out.gain.setTargetAtTime(1, t, 0.015); }
+    src.connect(src.out).connect(this.songMix);
+    src.offset = Math.min(this.songPos, song.loopEnd - 0.01);
+    src.startedAt = t;
+    src.start(t, src.offset);
+    this.songSrc = src;
   }
 
   setScene(scene) {
@@ -269,6 +343,7 @@ export class AudioEngine {
     if (track === this.track) return;
     this.track = track;
     this._cutRadio(true);
+    this.prefetch(track);
   }
 
   setPreview(on) {
@@ -324,8 +399,17 @@ export class AudioEngine {
     this.bedShelf.gain.setTargetAtTime(mix.shelf, t, 0.35);
     this.bedGain.gain.setTargetAtTime(mix.gain, t, 0.35);
     if (radio) {
-      this.radioMix.gain.setTargetAtTime(this.speechLine || t < this.duckUntil ? 0.14 : this.preview ? 0.55 : 0.48, t, 0.055);
-      this._bgm(RADIO_TRACKS[track]);
+      const level = this.speechLine || t < this.duckUntil ? 0.14 : this.preview ? 0.55 : 0.48;
+      const station = RADIO_TRACKS[track];
+      const song = station.song && this.songs.get(station.song.url);
+      if (station.song && !song) this.prefetch(track);
+      if (song?.state === 'ready') {
+        this.songMix.gain.setTargetAtTime(level * station.song.gain, t, 0.055);
+        this._song(station.song, song.buffer);
+      } else if (!station.song || song?.state === 'failed') {
+        this.radioMix.gain.setTargetAtTime(level, t, 0.055);
+        this._bgm(station);
+      }
     }
   }
 
