@@ -147,11 +147,21 @@ class Game {
     const st = this.state;
     this.garage.setMode('garage');
     this.garage.show(st.config, st.name);
+    let trial = null;
+    const look = () => (trial && !trial.compare ? { ...st.config, [trial.key]: trial.oi } : st.config);
     this.menus.garage(st, {
       onPreview: (key, oi) => {
-        if (key == null) this.garage.show(st.config, st.name);
-        else this.garage.show({ ...st.config, [key]: oi }, st.name);
+        if (trial) return;
+        this.garage.show(key == null ? st.config : { ...st.config, [key]: oi }, st.name);
       },
+      // 試着は見た目だけを差し替え、st（所持金・所持品・装着・セーブ）には触れない
+      onTry: (t) => {
+        trial = t;
+        this.garage.show(look(), st.name);
+        this.garage.focus(t ? t.key : null);
+      },
+      onHonk: (level) => this.audio.honk(level),
+      onArea: (area) => this.garage.setArea(area),
       onBuy: (key, oi) => {
         const part = PARTS.find((p) => p.key === key), opt = part.options[oi];
         if (st.money < opt.price) return false;

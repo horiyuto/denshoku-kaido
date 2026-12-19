@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MergeBag, mtx, buildDecoTruck, sharedTruckGeo } from './truckModel.js';
+import { trackEnv } from './assets.js';
 import { LANE, RAIL } from './road.js';
 import { mulberry32, rand, pick, clamp, lerp } from './rng.js';
 import { DEFAULT_CONFIG } from './data.js';
@@ -50,7 +51,7 @@ function lampMats(assets) {
 function paintMat(M, assets, hex, metal = true) {
   const key = hex + (metal ? 'm' : '');
   if (!M.carPaint.has(key)) {
-    M.carPaint.set(key, new THREE.MeshPhysicalMaterial({ color: hex, metalness: metal ? 0.45 : 0.1, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, envMap: assets.env, envMapIntensity: 0.9 }));
+    M.carPaint.set(key, trackEnv(assets, new THREE.MeshPhysicalMaterial({ color: hex, metalness: metal ? 0.45 : 0.1, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08, envMap: assets.env, envMapIntensity: 0.9 })));
   }
   return M.carPaint.get(key);
 }

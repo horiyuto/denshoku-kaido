@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Scene } from 'three';
+import { MeshStandardMaterial, Scene, Texture } from 'three';
 import { STAGES, departurePeriod } from '../src/data.js';
 import { BATTLES } from '../src/battle.js';
 import { driveLighting, LampLights, makeSky } from '../src/env.js';
 import { Road } from '../src/road.js';
+import { setEnvLevel, trackEnv, useEnvironment } from '../src/assets.js';
 
 test('both campaigns open in daylight and retain sunset, clear night and rainy night drives', () => {
   for (const stages of [STAGES, BATTLES]) {
@@ -32,4 +33,24 @@ test('daytime road lamps stay off outside but the tunnel retains light on entry 
     assert.equal(lights.lights.some(l => l.intensity > 0), lit);
     assert.equal(road.headlightsOn(road.zoneAt(s)), lit);
   }
+});
+
+test('chrome reflects the drive period, dims in tunnels, and returns to the night garage look', () => {
+  const envs = { night: new Texture(), day: new Texture(), duskRain: new Texture() };
+  const a = { envs, env: envs.night, envMats: new Set(), renderer: null };
+  const chrome = trackEnv(a, new MeshStandardMaterial({ envMap: envs.night, envMapIntensity: 1.6 }));
+  const matte = trackEnv(a, new MeshStandardMaterial());
+  assert.deepEqual([...a.envMats], [chrome]);
+
+  useEnvironment(a, 'day');
+  assert.equal(chrome.envMap, envs.day);
+  useEnvironment(a, 'dusk', true);
+  assert.equal(chrome.envMap, envs.duskRain);
+  setEnvLevel(a, 0.25);
+  assert.equal(chrome.envMapIntensity, 0.4);
+  setEnvLevel(a, 1);
+  useEnvironment(a, 'night');
+  assert.equal(chrome.envMapIntensity, 1.6);
+  assert.equal(chrome.envMap, envs.night);
+  assert.equal(matte.envMap, null);
 });
