@@ -2,6 +2,7 @@ import { PARTS, CARGO, STAGES, PERIOD_NAMES, departurePeriod, decoScore, titleFo
 import { yen, fmtClock } from './hud.js';
 import { YEN_PER_BP, formatBP, cargoLamps, SPLITS, SPLIT_BP } from './battle.js';
 import { DEFAULT_RADIO, RADIO_TRACKS } from './radio.js';
+import { tryOnInfo, stepOption, freeArea } from './tryon.js';
 
 const h = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -34,6 +35,7 @@ export class Menus {
     this.cur = null;
     this.root.style.display = 'none';
     if (this._key) { window.removeEventListener('keydown', this._key); this._key = null; }
+    if (this._off) { this._off(); this._off = null; }
   }
 
   _onKey(fn) {
@@ -117,17 +119,21 @@ export class Menus {
   }
 
   // ---- ガレージ ----
-  garage(state, { onPreview, onBuy, onEquip, onDepart, onMode, onRepair, onSave, onTitle }) {
+  garage(state, { onPreview, onTry, onHonk, onArea, onBuy, onEquip, onDepart, onMode, onRepair, onSave, onTitle }) {
     const s = this._screen('garage');
     const panel = h('div', 'garage-panel', s);
     const head = h('div', 'garage-head', panel);
     const tabs = h('div', 'garage-tabs', panel);
     const list = h('div', 'garage-list', panel);
     const foot = h('div', 'garage-foot', panel);
+    const card = h('section', 'tryon', s);
+    card.setAttribute('aria-label', '部品の試着');
+    card.hidden = true;
     const info = h('div', 'garage-info', s);
     const classic = state.settings.classic;
     const price = classic ? (v) => formatBP(Math.floor(v / YEN_PER_BP)) : yen;
-    let tab = 0;
+    let tab = 0, trial = null;
+    const area = () => onArea(freeArea(innerWidth, innerHeight, (trial ? card : panel).getBoundingClientRect()));
     const rerender = () => {
       const deco = decoScore(state.config);
       head.innerHTML = `<div class="g-title">ガレージ・${classic ? '街道勝負' : '配送'}</div>
@@ -139,6 +145,7 @@ export class Menus {
         t.addEventListener('click', () => { tab = i; this.sfx('ui'); rerender(); });
       });
       list.innerHTML = '';
+      h('div', 'g-hint', list, '部品を選ぶと、買う前に愛車に付けて確かめられます（試着は無料）');
       const part = PARTS[tab];
       const owned = state.owned[part.key] || [0];
       part.options.forEach((opt, oi) => {
@@ -146,16 +153,15 @@ export class Menus {
         const eq = state.config[part.key] === oi;
         const row = h('div', 'part' + (eq ? ' equipped' : ''), list);
         h('div', 'p-name', row, esc(opt.name) + (opt.desc ? `<small>${esc(opt.desc)}</small>` : ''));
-        h('div', 'p-deco', row, `電飾度 +${opt.deco}`);
+        h('div', 'p-deco', row, `電飾度 +${opt.deco}` +
+          (isOwned ? '' : `<span class="p-price${state.money < opt.price ? ' short' : ''}">${price(opt.price)}</span>`));
         const act = h('div', 'p-act', row);
         if (eq) h('span', 'p-tag', act, '装着中');
         else if (isOwned) this._btn(act, '装着', () => { onEquip(part.key, oi); rerender(); });
-        else {
-          const b = this._btn(act, price(opt.price) + ' で購入', () => { if (onBuy(part.key, oi)) rerender(); }, 'buy');
-          if (state.money < opt.price) b.disabled = true;
-        }
-        row.addEventListener('mouseenter', () => onPreview(part.key, oi));
-        row.addEventListener('mouseleave', () => onPreview(null));
+        else this._btn(act, '試着する', () => openTrial(oi), 'try');
+        row.addEventListener('click', () => { this.sfx('ui'); openTrial(oi); });
+        row.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') onPreview(part.key, oi); });
+        row.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') onPreview(null); });
       });
       foot.innerHTML = '';
       if (!classic && state.damage > 0.5) {
@@ -168,10 +174,91 @@ export class Menus {
       this._btn(foot, classic ? '配送モードへ' : '街道勝負へ', onMode);
       this._btn(foot, classic ? '対戦相手を見る ▶' : '仕事を選ぶ ▶', onDepart, 'primary');
     };
-    info.innerHTML = 'ドラッグで回転・ホイールで拡大　部品にカーソルを合わせると試着できます';
+
+    // ---- 試着（お金もセーブも動かさない） ----
+    const renderTrial = () => {
+      const t = tryOnInfo(state, trial.key, trial.oi);
+      const { part, option: opt } = t;
+      card.innerHTML = '';
+      const top = h('div', 'try-top', card);
+      h('span', 'try-badge' + (trial.compare ? ' now' : ''), top, trial.compare ? 'いまの愛車を表示中' : '試着中');
+      h('span', 'try-cat', top, `${esc(part.name)}　${trial.oi + 1} / ${part.options.length}`);
+      const pick = h('div', 'try-pick', card);
+      this._btn(pick, '◀', () => step(-1), 'try-step').setAttribute('aria-label', '前の部品');
+      h('div', 'try-name', pick, esc(opt.name) + (opt.desc ? `<small>${esc(opt.desc)}</small>` : ''));
+      this._btn(pick, '▶', () => step(1), 'try-step').setAttribute('aria-label', '次の部品');
+      const facts = h('div', 'try-facts', card);
+      const gain = t.decoGain > 0 ? `<em class="up">＋${t.decoGain}</em>` : t.decoGain < 0 ? `<em class="down">−${-t.decoGain}</em>` : '<em>変化なし</em>';
+      h('div', '', facts, `<span>電飾度</span><b>${t.decoBefore} → ${t.decoAfter}</b>${gain}`);
+      h('div', '', facts, t.equipped ? '<span>状態</span><b>いま装着中</b>'
+        : t.owned ? '<span>状態</span><b>購入済み</b><em>無料で付け替え</em>'
+        : `<span>価格</span><b>${price(opt.price)}</b>` +
+          (t.affordable ? `<em>購入後 ${price(t.moneyAfter)}</em>` : `<em class="down">あと ${price(t.shortfall)}</em>`));
+      const acts = h('div', 'try-acts', card);
+      if (t.owned && !t.equipped) {
+        this._btn(acts, 'これに付け替える', () => {
+          onEquip(trial.key, trial.oi);
+          closeTrial();
+          this.toast(`${opt.name}に付け替えました`);
+        }, 'primary');
+      } else if (!t.owned) {
+        const buy = this._btn(acts, `購入して装着（${price(opt.price)}）`, () => {
+          if (!onBuy(trial.key, trial.oi)) return;
+          closeTrial();
+          this.toast(`${opt.name}を購入して装着しました`);
+        }, 'primary');
+        buy.disabled = !t.affordable;
+      }
+      const cmp = this._btn(acts, trial.compare ? '試着の見た目に戻す' : 'いまの愛車と比べる', () => {
+        trial.compare = !trial.compare;
+        showTrial();
+      });
+      cmp.setAttribute('aria-pressed', String(trial.compare));
+      if (part.key === 'horn') {
+        const honk = this._btn(acts, '♪ 鳴らしてみる', () => onHonk(trial.compare ? state.config.horn || 0 : trial.oi));
+        if (!state.settings.volume) { honk.disabled = true; honk.textContent = '♪ 消音中'; }
+      }
+      this._btn(acts, '試着をやめる', closeTrial);
+      h('small', 'try-note', card, '試着ではお金を使わず、セーブも変わりません。やめると元の見た目に戻ります。');
+    };
+    const showTrial = () => {
+      onTry({ ...trial });
+      renderTrial();
+      area();
+    };
+    const openTrial = (oi) => {
+      trial = { key: PARTS[tab].key, oi, compare: false };
+      panel.hidden = true;
+      card.hidden = false;
+      showTrial();
+    };
+    const closeTrial = () => {
+      trial = null;
+      onTry(null);
+      card.hidden = true;
+      panel.hidden = false;
+      rerender();
+      area();
+    };
+    const step = (dir) => {
+      trial.oi = stepOption(PARTS[tab], trial.oi, dir);
+      trial.compare = false;
+      showTrial();
+    };
+
+    info.innerHTML = 'ドラッグで回転・ホイールで拡大　部品を選ぶと購入前に試着できます';
     rerender();
+    area();
+    window.addEventListener('resize', area);
+    this._off = () => window.removeEventListener('resize', area);
     this.refreshGarage = rerender;
     this._onKey((e) => {
+      if (trial) {
+        if (e.key === 'ArrowRight') step(1);
+        if (e.key === 'ArrowLeft') step(-1);
+        if (e.key === 'Escape') closeTrial();
+        return;
+      }
       if (e.key === 'ArrowRight') { tab = (tab + 1) % PARTS.length; rerender(); }
       if (e.key === 'ArrowLeft') { tab = (tab + PARTS.length - 1) % PARTS.length; rerender(); }
     });

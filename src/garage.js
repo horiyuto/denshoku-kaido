@@ -4,6 +4,12 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { buildDecoTruck } from './truckModel.js';
 import { driveLighting, makeSky } from './env.js';
 import { makeTextPlate } from './textures.js';
+import { HOME_VIEW, PART_VIEWS, fitZoom } from './tryon.js';
+
+const YAW = 0.5;
+const UP = new THREE.Vector3(0, 1, 0);
+const HOME_TARGET = new THREE.Vector3(0, 2, 0);
+const HOME_POS = new THREE.Vector3(14, 4.5, -14);
 
 // 夜のドライブイン（ガレージ・タイトル背景）
 export class Garage {
@@ -90,9 +96,10 @@ export class Garage {
     scene.add(hill);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 4000);
-    this.camera.position.set(14, 4.5, -14);
+    this.camera.position.copy(HOME_POS);
     this.controls = new OrbitControls(this.camera, gfx.renderer.domElement);
-    this.controls.target.set(0, 2.0, 0);
+    this.controls.target.copy(HOME_TARGET);
+    this.controls.addEventListener('start', () => { if (this.flight) this._land(); });
     this.controls.enableDamping = true;
     this.controls.enablePan = false;
     this.controls.minDistance = 9; this.controls.maxDistance = 32;
@@ -103,16 +110,76 @@ export class Garage {
     this.truck = null; this.key = '';
     this.time = 0;
     this.pending = null;
+    this.area = null; this.focusKey = null; this.flight = null; this.home = null;
+    this.lens = { zoom: 1, x: 0, y: 0 };
   }
 
   setMode(mode) {
     this.mode = mode;
     this.camera.zoom = 1;
     this.camera.clearViewOffset();
+    this.area = null; this.focusKey = null; this.flight = null; this.home = null;
+    this.lens = { zoom: 1, x: 0, y: 0 };
+    this.controls.minDistance = 9;
     this.controls.autoRotate = mode !== 'showcase';
     this.controls.enabled = mode === 'garage';
     this.controls.autoRotateSpeed = mode === 'garage' ? 0.35 : 0.6;
     if (mode === 'title') { this.camera.position.set(11, 1.6, -13); this.controls.target.set(0, 2.4, 0); }
+  }
+
+  // Screen area left visible by the garage menu (fractions of the viewport).
+  setArea(area) { this.area = area; }
+
+  // Fly the camera to a part for try-on, or back to the view before the try-on with null.
+  focus(key) {
+    if (key === this.focusKey) return;
+    if (!this.focusKey) {
+      const from = this.flight || { pos: this.camera.position, target: this.controls.target };
+      this.home = { pos: from.pos.clone(), target: from.target.clone() };
+    }
+    this.focusKey = key;
+    const v = key && PART_VIEWS[key];
+    if (v) {
+      const target = new THREE.Vector3(...v.target).applyAxisAngle(UP, YAW);
+      const dir = new THREE.Vector3(...v.dir).normalize().applyAxisAngle(UP, YAW);
+      this.flight = { target, pos: target.clone().addScaledVector(dir, v.dist), t: 0 };
+      this.controls.minDistance = Math.min(9, v.dist * 0.7);
+      this.controls.autoRotate = false;
+    } else {
+      const home = this.home || { pos: HOME_POS, target: HOME_TARGET };
+      this.flight = { target: home.target.clone(), pos: home.pos.clone(), t: 0 };
+    }
+  }
+
+  _fly(dt) {
+    const f = this.flight;
+    if (!f) return;
+    f.t += dt;
+    const k = 1 - Math.exp(-dt * 6);
+    this.controls.target.lerp(f.target, k);
+    this.camera.position.lerp(f.pos, k);
+    if (f.t < 1.4 && this.camera.position.distanceToSquared(f.pos) > 0.003) return;
+    this._land();
+  }
+
+  _land() {
+    this.flight = null;
+    if (!this.focusKey) {
+      this.controls.minDistance = 9;
+      this.controls.autoRotate = this.mode === 'garage';
+    }
+  }
+
+  // Centre the truck in the uncovered area and shrink it to fit when that area is small.
+  _frame(dt) {
+    const { w, h } = this.gfx, a = this.area;
+    const view = (this.focusKey && PART_VIEWS[this.focusKey]) || HOME_VIEW;
+    const goal = a ? { zoom: fitZoom(a, w, h, view, this.camera.fov), x: w / 2 - (a.x + a.w / 2) * w, y: h / 2 - (a.y + a.h / 2) * h }
+      : { zoom: 1, x: 0, y: 0 };
+    const k = 1 - Math.exp(-dt * 8), l = this.lens;
+    for (const p of ['zoom', 'x', 'y']) l[p] += (goal[p] - l[p]) * k;
+    this.camera.zoom = l.zoom;
+    this.camera.setViewOffset(w, h, l.x, l.y, w, h);
   }
 
   show(cfg, name) {
@@ -126,7 +193,13 @@ export class Garage {
   _build(cfg, name) {
     if (this.truck) this.truck.dispose();
     this.truck = buildDecoTruck(cfg, this.assets, { name });
-    this.truck.group.rotation.y = 0.5;
+    this.truck.group.rotation.y = YAW;
+    // Headliner so the interior try-on does not see through the cab roof (garage truck only).
+    const roof = new THREE.Mesh(this.assets.geo.plane, this.assets.mat.interior);
+    roof.position.set(0, 3.3, -4.78);
+    roof.scale.set(2.45, 2.3, 1);
+    roof.rotation.x = Math.PI / 2;
+    this.truck.body.add(roof);
     this.scene.add(this.truck.group);
   }
 
@@ -143,6 +216,7 @@ export class Garage {
       this.controls.target.set(0, 2, 0);
       this.camera.setViewOffset(w, h, wide ? -w * 0.17 : w * 0.09, wide ? 0 : h * 0.09, w, h);
     }
+    if (this.mode === 'garage') { this._fly(dt); this._frame(dt); }
     this.controls.update(dt);
     this.sky.position.copy(this.camera.position);
     if (this.truck) this.truck.update(dt, { v: 0, steer: 0, brake: 0, lights: true, deco: true, time: this.time });
