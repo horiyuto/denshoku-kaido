@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { Road, LANE } from './road.js';
 import { TruckPhysics, WB } from './physics.js';
 import { Traffic, Rival } from './vehicles.js';
-import { buildDecoTruck } from './truckModel.js';
+import { buildDecoTruck, setGlowQuality, setLightStreaks } from './truckModel.js';
+import { useEnvironment, setEnvLevel } from './assets.js';
 import { driveLighting, makeSky, Rain, Sparks, LampLights } from './env.js';
-import { RIVALS, CLOCK_SCALE } from './data.js';
+import { RIVALS, CLOCK_SCALE, departurePeriod } from './data.js';
 import { clamp, lerp, smooth } from './rng.js';
 import { yen } from './hud.js';
 import { BattleTruck, inDraft, raceLead, raceOutcome, signalTap, SPLITS, SPLIT_BP } from './battle.js';
@@ -33,8 +34,12 @@ export class Drive {
     this.steerSetting = this.classic ? 'simpleSteer' : 'autoSteer';
     const M = assets.mat;
     const scene = (this.scene = new THREE.Scene());
+    const period = departurePeriod(stage.start);
+    // 車体の映り込みを時間帯の空に合わせてから、道路と車両を作る
+    useEnvironment(assets, period, stage.weather === 'rain');
     this.road = new Road(stage, assets, scene);
     const wet = this.road.wet;
+    setLightStreaks(assets, wet ? 1 : period === 'night' ? 0.3 : period === 'dusk' ? 0.12 : 0);
     const light = this.light = driveLighting(this.road.period, wet);
     scene.fog = new THREE.FogExp2(light.fog, light.density);
     this.outdoorFog = scene.fog.color.clone();
@@ -353,6 +358,9 @@ export class Drive {
     this.keyLight.intensity = this.light.key * (1 - tf);
     this.scene.fog.density = this.light.density * (1 - tf * 0.5);
     this.scene.fog.color.lerpColors(this.outdoorFog, this.tunnelFog, tf);
+    // 昼夕の空の映り込みはトンネル内で弱める
+    const envK = this.road.period === 'night' ? 1 : 1 - tf * 0.8;
+    if (Math.abs(envK - (this.envK ?? 1)) > 0.01) { this.envK = envK; setEnvLevel(this.assets, envK); }
     this.lamps.update(dt, this.road, p.s);
 
     this._updateCamera(dt, !!a.cam);
@@ -601,6 +609,7 @@ export class Drive {
 
   render() {
     const g = this.gfx;
+    setGlowQuality(this.assets, g.quality);
     g.render(this.scene, this.camera);
     if (this.mirrorOn) {
       this.sky.position.copy(this.mirrorCam.position);
@@ -626,6 +635,8 @@ export class Drive {
   dispose() {
     const M = this.assets.mat;
     Object.assign(M.road, this.roadSave); M.road.needsUpdate = true;
+    setEnvLevel(this.assets, 1);
+    useEnvironment(this.assets, 'night');
     M.signalYellow.color.setRGB(1, 0.6, 0.05).multiplyScalar(5);
     M.orbisFlash.color.setRGB(0.2, 0.02, 0.02);
     this.audio.horn(false);

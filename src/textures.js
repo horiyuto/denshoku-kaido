@@ -268,6 +268,25 @@ export function makeAndonTexture(text, style = 0) {
   if (style === 0) { grd.addColorStop(0, '#fff8e0'); grd.addColorStop(1, '#ffd890'); }
   else { grd.addColorStop(0, '#e0f0ff'); grd.addColorStop(0.5, '#ffffff'); grd.addColorStop(1, '#ffe0f0'); }
   g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  // 内照式の看板らしく、蛍光管の明るい筋と周辺の減光を入れる
+  for (const ty of [0.3, 0.52, 0.74]) {
+    const b = g.createLinearGradient(0, H * ty - 28, 0, H * ty + 28);
+    b.addColorStop(0, 'rgba(255,255,255,0)'); b.addColorStop(0.5, 'rgba(255,255,255,0.4)'); b.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = b; g.fillRect(0, H * ty - 28, W, 56);
+  }
+  const vg = g.createRadialGradient(W / 2, H / 2, H * 0.5, W / 2, H / 2, W * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, style === 0 ? 'rgba(120,50,0,0.38)' : 'rgba(40,0,60,0.3)');
+  g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  // 両端に波頭の飾り
+  g.lineCap = 'round';
+  for (const sx of [1, -1]) {
+    const cx = sx > 0 ? 112 : W - 112;
+    for (let k = 0; k < 3; k++) {
+      g.strokeStyle = k === 1 ? '#d4a020' : style === 0 ? '#b01010' : '#2050c0';
+      g.lineWidth = 9;
+      g.beginPath(); g.arc(cx, H / 2 + 34 - k * 6, 46 - k * 14, Math.PI * (sx > 0 ? 1.05 : -0.05), Math.PI * (sx > 0 ? 1.95 : 0.85)); g.stroke();
+    }
+  }
   g.strokeStyle = '#b01010'; g.lineWidth = 14; g.strokeRect(10, 10, W - 20, H - 20);
   g.strokeStyle = '#d4a020'; g.lineWidth = 5; g.strokeRect(28, 28, W - 56, H - 56);
   let fs = 190;
@@ -293,32 +312,114 @@ export function makeMudflapTexture(text) {
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
 
-export function makeUrokoTexture() {
-  const [c, g] = makeCanvas(256, 256);
-  g.fillStyle = '#d0d0d0'; g.fillRect(0, 0, 256, 256);
-  const s = 32;
-  for (let y = -s; y < 256 + s; y += s / 2) {
-    for (let x = -s; x < 256 + s; x += s) {
-      const ox = ((y / (s / 2)) % 2) * (s / 2);
-      g.beginPath();
-      g.moveTo(x + ox, y); g.lineTo(x + ox + s / 2, y + s / 2); g.lineTo(x + ox, y + s); g.lineTo(x + ox - s / 2, y + s / 2); g.closePath();
-      const grd = g.createLinearGradient(x + ox - s / 2, y, x + ox + s / 2, y + s);
-      grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.5, '#8a8a8a'); grd.addColorStop(1, '#f0f0f0');
+// ウロコ板：円を研磨した鱗模様のステンレス。各ウロコに渦状の光沢を入れ、凹凸を法線マップにする。
+export function makeUrokoTextures() {
+  const S = 256, R = 32;
+  const [c, g] = makeCanvas(S, S);
+  const [hc, hg] = makeCanvas(S, S);
+  g.fillStyle = '#a0a0a0'; g.fillRect(0, 0, S, S);
+  hg.fillStyle = '#000'; hg.fillRect(0, 0, S, S);
+  const conic = typeof g.createConicGradient === 'function';
+  for (let row = -1; row <= S / R + 1; row++) {
+    const y = row * R, off = row & 1 ? R : 0;
+    for (let x = -2 * R + off; x <= S + 2 * R; x += 2 * R) {
+      g.beginPath(); g.arc(x, y, R * 1.04, 0, Math.PI * 2);
+      let grd;
+      if (conic) {
+        grd = g.createConicGradient(0.6, x, y);
+        for (let k = 0; k <= 8; k++) grd.addColorStop(k / 8, k % 2 ? '#6e7074' : '#ffffff');
+      } else {
+        grd = g.createLinearGradient(x - R, y - R, x + R, y + R);
+        grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.5, '#808080'); grd.addColorStop(1, '#f4f4f4');
+      }
       g.fillStyle = grd; g.fill();
-      g.strokeStyle = '#505050'; g.lineWidth = 1; g.stroke();
+      const rim = g.createRadialGradient(x, y, R * 0.55, x, y, R * 1.04);
+      rim.addColorStop(0, 'rgba(255,255,255,0)'); rim.addColorStop(0.8, 'rgba(255,255,255,0.15)'); rim.addColorStop(1, 'rgba(40,40,44,0.75)');
+      g.fillStyle = rim; g.fill();
+      const dome = hg.createRadialGradient(x, y - R * 0.2, 0, x, y, R * 1.04);
+      dome.addColorStop(0, '#ffffff'); dome.addColorStop(0.75, '#9a9a9a'); dome.addColorStop(1, '#000000');
+      hg.beginPath(); hg.arc(x, y, R * 1.04, 0, Math.PI * 2); hg.fillStyle = dome; hg.fill();
     }
   }
-  return toTex(c);
+  const h = hg.getImageData(0, 0, S, S).data;
+  const [nc, ng] = makeCanvas(S, S);
+  const img = ng.createImageData(S, S);
+  const H = (x, y) => h[(((y + S) % S) * S + ((x + S) % S)) * 4] / 255;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let nx = -(H(x + 1, y) - H(x - 1, y)) * 1.6, ny = (H(x, y + 1) - H(x, y - 1)) * 1.6, nz = 1;
+    const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const i = (y * S + x) * 4;
+    img.data[i] = (nx * 0.5 + 0.5) * 255; img.data[i + 1] = (ny * 0.5 + 0.5) * 255; img.data[i + 2] = (nz * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+  }
+  ng.putImageData(img, 0, 0);
+  return { map: toTex(c), normal: toTex(nc, { srgb: false }) };
 }
 
-export function makeGrilleTexture() {
-  const [c, g] = makeCanvas(256, 128);
-  g.fillStyle = '#18181a'; g.fillRect(0, 0, 256, 128);
-  for (let y = 6; y < 128; y += 14) {
-    const grd = g.createLinearGradient(0, y, 0, y + 7);
-    grd.addColorStop(0, '#f0f0f0'); grd.addColorStop(1, '#707070');
-    g.fillStyle = grd; g.fillRect(6, y, 244, 7);
+// 縦に伸びる照り返し（濡れた路面に映る電飾）。上端が光源の足元。
+export function makeStreakTexture() {
+  const W = 64, H = 256;
+  const [c, g] = makeCanvas(W, H);
+  const img = g.createImageData(W, H);
+  const r = mulberry32(21);
+  const rip = Array.from({ length: H }, () => 0.75 + r() * 0.25);
+  for (let y = 0; y < H; y++) {
+    const t = y / (H - 1);
+    const along = Math.min(1, t * 14) * Math.pow(1 - t, 1.6) * rip[y];
+    for (let x = 0; x < W; x++) {
+      const dx = (x + 0.5) / W * 2 - 1;
+      const a = along * Math.exp(-dx * dx * (5 + t * 3));
+      const i = (y * W + x) * 4;
+      img.data[i] = 255; img.data[i + 1] = 255; img.data[i + 2] = 255; img.data[i + 3] = Math.floor(Math.min(1, a) * 255);
+    }
   }
+  g.putImageData(img, 0, 0);
+  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, aniso: false });
+}
+
+// メッキの横桟グリル。中央に架空の紋章（波に丸）。
+export function makeGrilleTexture() {
+  const W = 512, H = 192;
+  const [c, g] = makeCanvas(W, H);
+  g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, W, H);
+  for (let y = 10; y < H - 6; y += 18) {
+    const grd = g.createLinearGradient(0, y, 0, y + 10);
+    grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.45, '#c8c8cc'); grd.addColorStop(0.55, '#5a5a60'); grd.addColorStop(1, '#d8d8dc');
+    g.fillStyle = grd; g.fillRect(8, y, W - 16, 10);
+  }
+  for (const x of [W * 0.25, W * 0.75]) {
+    const grd = g.createLinearGradient(x - 5, 0, x + 5, 0);
+    grd.addColorStop(0, '#e8e8ec'); grd.addColorStop(1, '#505058');
+    g.fillStyle = grd; g.fillRect(x - 5, 6, 10, H - 12);
+  }
+  g.strokeStyle = '#e8e8ec'; g.lineWidth = 8; g.strokeRect(4, 4, W - 8, H - 8);
+  const cx = W / 2, cy = H / 2, cr = 54;
+  const em = g.createRadialGradient(cx - 14, cy - 18, 4, cx, cy, cr);
+  em.addColorStop(0, '#ffffff'); em.addColorStop(0.6, '#b8b8c0'); em.addColorStop(1, '#4a4a52');
+  g.fillStyle = em; g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#16161a'; g.beginPath(); g.arc(cx, cy, cr * 0.8, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#d8d8dc'; g.lineWidth = 5; g.lineCap = 'round';
+  for (let k = 0; k < 3; k++) {
+    const yy = cy - 14 + k * 16;
+    g.beginPath(); g.moveTo(cx - 34, yy);
+    g.bezierCurveTo(cx - 18, yy - 14, cx - 4, yy + 12, cx + 10, yy - 2);
+    g.bezierCurveTo(cx + 18, yy - 10, cx + 28, yy - 6, cx + 34, yy);
+    g.stroke();
+  }
+  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+}
+
+// ドアの屋号（金文字）
+export function makeDoorLetteringTexture(name) {
+  const W = 512, H = 192;
+  const [c, g] = makeCanvas(W, H);
+  g.clearRect(0, 0, W, H);
+  let fs = 132;
+  g.font = `${fs}px ${FONT_BRUSH}`;
+  while (g.measureText(name).width > W * 0.78 && fs > 40) { fs -= 6; g.font = `${fs}px ${FONT_BRUSH}`; }
+  brushText(g, name, W / 2, H / 2 + 4, fs, { fill: goldGradient(g, H / 2 - fs / 2, H / 2 + fs / 2), stroke: '#1a0a00' });
+  g.strokeStyle = '#d8b040'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(24, H - 16); g.lineTo(W - 24, H - 16); g.stroke();
+  g.lineWidth = 2; g.beginPath(); g.moveTo(60, H - 7); g.lineTo(W - 60, H - 7); g.stroke();
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
 
@@ -355,6 +456,64 @@ function goldGradient(g, y0, y1) {
   const grd = g.createLinearGradient(0, y0, 0, y1);
   grd.addColorStop(0, '#fff6c0'); grd.addColorStop(0.45, '#e0a830'); grd.addColorStop(0.55, '#8a5a10'); grd.addColorStop(1, '#ffe080');
   return grd;
+}
+
+// 箱絵の上下を縁取る和柄の帯（青海波・七宝・鱗文）
+function wagaraBand(g, kind, y0, h, W) {
+  g.save();
+  g.beginPath(); g.rect(0, y0, W, h); g.clip();
+  if (kind === 1) {
+    g.fillStyle = '#0c1e52'; g.fillRect(0, y0, W, h);
+    const R = h * 0.62;
+    for (let row = 0; row < 5; row++) {
+      const cy = y0 + row * R * 0.5, off = row % 2 ? R : 0;
+      for (let x = -R + off; x < W + R; x += 2 * R) {
+        for (let k = 0; k < 4; k++) {
+          const rr = R * (1 - k * 0.24);
+          g.beginPath(); g.arc(x, cy, rr, Math.PI, Math.PI * 2);
+          g.fillStyle = k % 2 ? '#0c1e52' : '#1d3f8c'; g.fill();
+          g.strokeStyle = k === 0 ? '#e0b850' : '#8fb4ff'; g.lineWidth = k === 0 ? 3 : 2; g.stroke();
+        }
+      }
+    }
+  } else if (kind === 2) {
+    g.fillStyle = '#3a0a28'; g.fillRect(0, y0, W, h);
+    const r = h * 0.5;
+    g.strokeStyle = '#f0c8e0'; g.lineWidth = 3;
+    for (const [ox, oy] of [[0, 0], [r, r]]) {
+      for (let x = ox; x < W + 2 * r; x += 2 * r) for (let y = y0 + oy - 2 * r; y < y0 + h + 2 * r; y += 2 * r) {
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+      }
+    }
+    g.fillStyle = '#e8b848';
+    for (let x = 0; x < W + 2 * r; x += 2 * r) { g.beginPath(); g.arc(x + r, y0 + h / 2, 4, 0, Math.PI * 2); g.fill(); }
+  } else {
+    g.fillStyle = '#5a0606'; g.fillRect(0, y0, W, h);
+    const s = h;
+    for (let x = 0, k = 0; x < W + s; x += s / 2, k++) {
+      g.beginPath();
+      if (k % 2) { g.moveTo(x - s / 2, y0); g.lineTo(x + s / 2, y0); g.lineTo(x, y0 + h); }
+      else { g.moveTo(x - s / 2, y0 + h); g.lineTo(x + s / 2, y0 + h); g.lineTo(x, y0); }
+      g.closePath();
+      g.fillStyle = k % 2 ? '#8a1008' : '#e8b040'; g.fill();
+    }
+  }
+  g.restore();
+  g.fillStyle = goldGradient(g, y0, y0 + 6);
+  g.fillRect(0, y0, W, 5); g.fillRect(0, y0 + h - 5, W, 5);
+}
+
+// 絵の具の筆跡とニスのつや（手描きの箱絵らしさ）
+function paintGrain(g, W, H, r) {
+  g.save();
+  g.globalAlpha = 0.06;
+  for (let k = 0; k < 900; k++) {
+    const x = r() * W, y = r() * H, l = 20 + r() * 60;
+    g.strokeStyle = r() < 0.5 ? '#ffffff' : '#000000';
+    g.lineWidth = 1 + r() * 2;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (r() - 0.5) * 6); g.stroke();
+  }
+  g.restore();
 }
 
 // 箱絵 (2048 x 600)。すべて手続き的に描くオリジナル図案。
@@ -462,6 +621,11 @@ export function makeBoxArt(kind, name) {
     }
     brushText(g, name, W / 2, H * 0.42, 230, { fill: goldGradient(g, 100, 400), stroke: '#200000', glow: '#ff4000' });
     brushText(g, '天下御免', 260, 120, 70, { fill: '#ffe0a0', stroke: '#300000' });
+  }
+  if (kind >= 1 && kind <= 3) {
+    paintGrain(g, W, H, r);
+    wagaraBand(g, kind, 0, 46, W);
+    wagaraBand(g, kind, H - 46, 46, W);
   }
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
