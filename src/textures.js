@@ -641,18 +641,109 @@ export function makeChromeLetteringTexture(name) {
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
 
-export function makeRearDoorTexture(name, art) {
-  const [c, g] = makeCanvas(512, 512);
-  const grd = g.createLinearGradient(0, 0, 0, 512);
-  grd.addColorStop(0, art ? '#20103a' : '#c4c8cc'); grd.addColorStop(1, art ? '#401020' : '#a8acb0');
-  g.fillStyle = grd; g.fillRect(0, 0, 512, 512);
-  g.fillStyle = 'rgba(0,0,0,0.5)'; g.fillRect(253, 0, 6, 512);
-  g.fillStyle = '#c0c0c0';
-  for (const x of [150, 362]) { g.fillRect(x - 6, 40, 12, 440); g.fillRect(x - 20, 230, 40, 14); }
-  brushText(g, name, 256, 150, 80, { fill: art ? '#ffe090' : '#202020', stroke: art ? '#000' : '#f0f0f0' });
-  g.font = `bold 40px ${FONT_GOTHIC}`; g.textAlign = 'center'; g.fillStyle = art ? '#ffffff' : '#c01010';
-  g.fillText('安全第一', 256, 400);
-  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+// 観音扉の絵（512x512）。箱絵の主題を後ろ姿へつなぐ。ロック棒やヒンジは立体で付けるので描かない。
+// kind 0:アルミ無地 1:富士と大波 2:夜桜吹雪 3:紅蓮の炎 4:鏡面扉に重ねる金文字（透明地）
+export function makeRearDoorTexture(name, kind = 0) {
+  const S = 512, half = S / 2;
+  const [c, g] = makeCanvas(S, S);
+  const r = mulberry32(300 + kind);
+  const wrap = { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
+  if (kind === 4) {
+    g.clearRect(0, 0, S, S);
+    g.strokeStyle = 'rgba(210,160,50,0.95)'; g.lineWidth = 7;
+    for (const x0 of [22, half + 12]) g.strokeRect(x0, 22, half - 34, S - 44);
+    brushText(g, name, half, half - 10, 118, { fill: goldGradient(g, 170, 330), stroke: '#2a1000' });
+    return toTex(c, wrap);
+  }
+  if (kind === 0) {
+    const grd = g.createLinearGradient(0, 0, 0, S);
+    grd.addColorStop(0, '#d4d8dc'); grd.addColorStop(1, '#a2a6aa');
+    g.fillStyle = grd; g.fillRect(0, 0, S, S);
+    for (let x = 6; x < S; x += 16) {
+      g.fillStyle = 'rgba(255,255,255,0.22)'; g.fillRect(x, 0, 3, S);
+      g.fillStyle = 'rgba(0,0,0,0.09)'; g.fillRect(x + 3, 0, 2, S);
+    }
+    brushText(g, name, half, 116, 66, { fill: '#1c1c1c', stroke: '#f2f2f2' });
+    g.font = `bold 40px ${FONT_GOTHIC}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#c01010'; g.fillText('安全第一', half, 404);
+    return toTex(c, wrap);
+  }
+  // 左右の扉で鏡写しになる構図（合わせ目に月や炎の芯がくる）
+  const mirrored = (draw) => { draw(); g.save(); g.translate(S, 0); g.scale(-1, 1); draw(); g.restore(); };
+  if (kind === 1) {
+    const sky = g.createLinearGradient(0, 0, 0, S);
+    sky.addColorStop(0, '#0a0c2a'); sky.addColorStop(0.5, '#3a1848'); sky.addColorStop(0.78, '#b0382a'); sky.addColorStop(1, '#e89040');
+    g.fillStyle = sky; g.fillRect(0, 0, S, S);
+    for (let k = 0; k < 70; k++) { g.fillStyle = `rgba(255,255,255,${r() * 0.8})`; g.fillRect(r() * S, r() * S * 0.45, 2, 2); }
+    const mg = g.createRadialGradient(half, 200, 8, half, 200, 96);
+    mg.addColorStop(0, '#fffbe8'); mg.addColorStop(0.62, '#ffe6a0'); mg.addColorStop(1, 'rgba(255,220,120,0)');
+    g.fillStyle = mg; g.beginPath(); g.arc(half, 200, 96, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#26305a';
+    g.beginPath(); g.moveTo(110, S); g.lineTo(236, 300); g.lineTo(276, 300); g.lineTo(402, S); g.closePath(); g.fill();
+    g.fillStyle = '#f4f6ff';
+    g.beginPath(); g.moveTo(236, 300); g.lineTo(276, 300); g.lineTo(300, 344); g.lineTo(282, 336); g.lineTo(266, 352); g.lineTo(250, 334); g.lineTo(230, 348); g.lineTo(214, 338); g.closePath(); g.fill();
+    mirrored(() => {
+      g.fillStyle = '#123a8a';
+      g.beginPath(); g.moveTo(-20, S);
+      g.bezierCurveTo(10, 400, 90, 330, 170, 352);
+      g.bezierCurveTo(222, 366, 226, 410, 196, 418);
+      g.bezierCurveTo(182, 392, 150, 392, 156, 420);
+      g.bezierCurveTo(166, 470, 210, 492, 250, S);
+      g.closePath(); g.fill();
+      g.fillStyle = '#f4f8ff';
+      for (let k = 0; k < 16; k++) { g.beginPath(); g.arc(120 + k * 6 + (r() - 0.5) * 8, 346 - Math.sin(k / 15 * Math.PI) * 10 + (r() - 0.5) * 10, 3 + r() * 5, 0, Math.PI * 2); g.fill(); }
+      g.strokeStyle = 'rgba(240,248,255,0.7)'; g.lineWidth = 3;
+      for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(10 + k * 24, S - k * 8); g.quadraticCurveTo(70 + k * 20, 400 + k * 14, 160 + k * 10, 360 + k * 14); g.stroke(); }
+    });
+    brushText(g, name, half, 96, 88, { fill: goldGradient(g, 50, 140), stroke: '#200800', glow: '#ffcc60' });
+  } else if (kind === 2) {
+    const sky = g.createLinearGradient(0, 0, 0, S);
+    sky.addColorStop(0, '#08061a'); sky.addColorStop(1, '#2a1038');
+    g.fillStyle = sky; g.fillRect(0, 0, S, S);
+    const mg = g.createRadialGradient(half, 250, 12, half, 250, 120);
+    mg.addColorStop(0, '#fffef4'); mg.addColorStop(0.7, '#fff0c8'); mg.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = mg; g.beginPath(); g.arc(half, 250, 120, 0, Math.PI * 2); g.fill();
+    const blossom = (x, y, s) => {
+      g.save(); g.translate(x, y); g.rotate(r() * 6.28);
+      g.fillStyle = r() < 0.5 ? '#ffd0e0' : '#ffb0c8';
+      for (let p = 0; p < 5; p++) { g.rotate((Math.PI * 2) / 5); g.beginPath(); g.ellipse(0, -s * 0.55, s * 0.35, s * 0.55, 0, 0, Math.PI * 2); g.fill(); }
+      g.fillStyle = '#c03060'; g.beginPath(); g.arc(0, 0, s * 0.18, 0, Math.PI * 2); g.fill();
+      g.restore();
+    };
+    const branch = (x, y, ang, len, w, depth) => {
+      if (depth <= 0 || len < 6) { for (let k = 0; k < 4; k++) blossom(x + (r() - 0.5) * 26, y + (r() - 0.5) * 26, 8 + r() * 7); return; }
+      const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
+      g.strokeStyle = '#1a0c10'; g.lineWidth = w; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + x2) / 2 + (r() - 0.5) * 20, (y + y2) / 2 + (r() - 0.5) * 20, x2, y2); g.stroke();
+      for (let k = 0; k < 2; k++) branch(x2, y2, ang + (r() - 0.5) * 1.3, len * (0.64 + r() * 0.12), w * 0.65, depth - 1);
+    };
+    mirrored(() => branch(-10, 30, 0.45, 120, 18, 5));
+    for (let k = 0; k < 120; k++) {
+      g.save(); g.translate(r() * S, r() * S); g.rotate(r() * 6.28);
+      g.fillStyle = `rgba(255,${190 + r() * 50},${210 + r() * 30},${0.6 + r() * 0.4})`;
+      g.beginPath(); g.ellipse(0, 0, 3 + r() * 5, 2 + r() * 3, 0, 0, Math.PI * 2); g.fill(); g.restore();
+    }
+    brushText(g, name, half, 420, 92, { fill: '#ffffff', stroke: '#c01050', glow: '#ff80c0' });
+  } else {
+    g.fillStyle = '#060204'; g.fillRect(0, 0, S, S);
+    const layers = [['#601008', 0.95], ['#c02010', 0.8], ['#f06018', 0.6], ['#ffb020', 0.42], ['#fff0a0', 0.24]];
+    for (const [col, hm] of layers) {
+      g.fillStyle = col;
+      g.beginPath(); g.moveTo(0, S);
+      for (let x = 0; x <= S; x += 16) {
+        const d = Math.abs(x - half) / half;
+        const tongue = Math.pow(Math.abs(Math.sin(x * 0.03 + hm * 3)), 3) * 0.5 + (1 - d) * 0.35;
+        g.quadraticCurveTo(x - 8, S - S * hm * (0.3 + tongue) + 30, x, S - S * hm * (0.3 + tongue) - r() * 12);
+      }
+      g.lineTo(S, S); g.closePath(); g.fill();
+    }
+    brushText(g, name, half, 150, 96, { fill: goldGradient(g, 100, 200), stroke: '#200000', glow: '#ff4000' });
+    brushText(g, '天下御免', half, 64, 40, { fill: '#ffe0a0', stroke: '#300000' });
+  }
+  paintGrain(g, S, S, r);
+  wagaraBand(g, kind, 0, 26, S);
+  wagaraBand(g, kind, S - 26, 26, S);
+  return toTex(c, wrap);
 }
 
 export function makePlateTexture(num) {

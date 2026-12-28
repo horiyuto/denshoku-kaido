@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PAINTS } from './data.js';
 import * as T from './textures.js';
 import { trackEnv } from './assets.js';
+import { CAB, RAKE, wsZ, cabSideMtx, wsMtx, rodMtx, tiltX, planSlab, planDeck, uvPlane, sideBumperGeo, truckPartsGeo } from './truckParts.js';
 
 const PI = Math.PI;
 const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler();
@@ -154,6 +154,10 @@ export function sharedTruckGeo(assets) {
     });
     assets.mat.lightStreak = new THREE.MeshBasicMaterial({ map: assets.tex.streak, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -5, opacity: 0, visible: false });
   }
+  if (!G.cabUpper) {
+    truckPartsGeo(G);
+    assets.mat.wellLiner = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.95, side: THREE.DoubleSide });
+  }
 }
 
 // ----- デコトラ本体 -----
@@ -180,99 +184,156 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   const chromeOpt = cfg.chrome > 0;
   const trimMat = chromeOpt ? M.chrome : M.aluPlain;
 
-  // ---- シャシー ----
-  for (const x of [-0.45, 0.45]) bag.add(G.box, M.darkMetal, mtx(x, 0.88, 0.1, 0.18, 0.28, 11.4));
-  bag.add(G.box, M.darkMetal, mtx(0, 0.62, -3.75, 1.6, 0.12, 0.12));
-  bag.add(G.box, M.darkMetal, mtx(0, 0.62, 3.55, 1.5, 0.22, 1.5));
-  // 燃料タンク・エアタンク・バッテリー
-  bag.add(G.cyl, M.aluPlain, mtx(0.92, 0.78, -1.3, 0.62, 1.25, 0.62, PI / 2));
-  bag.add(G.cyl, M.darkMetal, mtx(-0.95, 0.85, -1.9, 0.32, 0.9, 0.32, PI / 2));
-  bag.add(G.box, M.blackPlastic, mtx(-0.95, 0.75, -0.6, 0.5, 0.45, 0.7));
-  bag.add(G.cyl, M.darkMetal, mtx(-0.75, 0.5, 1.2, 0.18, 1.6, 0.18, PI / 2));
-
-  // ---- キャブ ----
-  const cabGeo = new RoundedBoxGeometry(2.49, 2.2, 2.35, 3, 0.13);
-  bag.add(cabGeo, paintMat, mtx(0, 2.25, -4.775));
-  cabGeo.dispose();
-  // フロントガラス（中央に柱のある2枚ガラス）とメッキの窓枠
-  bag.add(G.plane, M.glassDark, mtx(0, 2.66, -5.957, 2.22, 1.0, 1, 0, PI));
-  bag.add(G.box, trimMat, mtx(0, 3.175, -5.962, 2.28, 0.05, 0.03));
-  bag.add(G.box, trimMat, mtx(0, 2.145, -5.962, 2.28, 0.05, 0.03));
-  for (const x of [-1.125, 0, 1.125]) bag.add(G.box, trimMat, mtx(x, 2.66, -5.962, x ? 0.04 : 0.06, 1.05, 0.03));
-  // 飾り線と屋号
-  const pinMain = paintIdx === 4 ? M.pinRed : M.pinGold;
-  const pinSub = paintIdx === 2 ? M.pinGold : M.pinRed;
-  bag.add(G.box, pinSub, mtx(0, 1.865, -5.958, 2.0, 0.022, 0.02));
-  const doorTex = ownT(T.makeDoorLetteringTexture(name));
-  const doorMat = ownM(new THREE.MeshStandardMaterial({ map: doorTex, transparent: true, alphaTest: 0.35, metalness: 0.55, roughness: 0.3, envMap: assets.env, envMapIntensity: 0.9 }));
-  for (const s of [-1, 1]) {
-    bag.add(G.plane, M.glassDark, mtx(s * 1.252, 2.64, -5.08, 1.15, 0.78, 1, 0, s * PI / 2));
-    // 横窓の枠
-    for (const y of [2.25, 3.03]) bag.add(G.box, trimMat, mtx(s * 1.256, y, -5.08, 0.02, 0.035, 1.19));
-    for (const z of [-5.665, -4.495]) bag.add(G.box, trimMat, mtx(s * 1.256, 2.64, z, 0.02, 0.8, 0.035));
-    bag.add(G.box, pinMain, mtx(s * 1.249, 1.95, -4.79, 0.012, 0.05, 2.06));
-    bag.add(G.box, pinSub, mtx(s * 1.249, 1.875, -4.79, 0.012, 0.022, 2.06));
-    bag.add(G.plane, doorMat, mtx(s * 1.257, 1.5, -5.03, 1.12, 0.42, 1, 0, s * PI / 2));
-    bag.add(G.box, M.blackPlastic, mtx(s * 1.252, 2.0, -4.38, 0.02, 1.6, 0.025)); // ドア後端
-    bag.add(G.box, trimMat, mtx(s * 1.258, 2.05, -4.62, 0.03, 0.05, 0.22)); // ドアハンドル
-    // ステップ
-    bag.add(G.box, chromeOpt ? M.chromeUroko : M.blackPlastic, mtx(s * 1.12, 0.85, -3.85, 0.3, 0.55, 0.45));
-    // フェンダー
-    bag.add(G.box, M.blackPlastic, mtx(s * 1.05, 1.12, -4.6, 0.42, 0.06, 1.25));
-  }
-  // ワイパー
-  for (const x of [-0.55, 0.45]) bag.add(G.box, M.blackPlastic, mtx(x, 2.22, -5.975, 0.9, 0.03, 0.03, 0, 0, x > 0 ? 0.18 : -0.18));
-  // グリル・ヘッドライト
-  bag.add(G.plane, M.grille, mtx(0, 1.62, -5.958, 1.35, 0.5, 1, 0, PI));
-  for (const y of [1.385, 1.855]) bag.add(G.box, trimMat, mtx(0, y, -5.962, 1.43, 0.04, 0.03));
-  for (const x of [-0.695, 0.695]) bag.add(G.box, trimMat, mtx(x, 1.62, -5.962, 0.04, 0.51, 0.03));
-  bag.add(G.box, trimMat, mtx(0, 1.93, -5.96, 2.0, 0.07, 0.03));
-  if (chromeOpt) bag.add(G.plane, M.chromeUroko, mtx(0, 1.27, -5.958, 2.2, 0.18, 1, 0, PI));
+  const tmpGeos = [];
+  const uvPlaneTmp = (w, h) => { const g = uvPlane(w, h); tmpGeos.push(g); return g; };
+  const darkTrim = chromeOpt ? M.chrome : M.blackPlastic;
+  const tread = chromeOpt ? M.chromeUroko : M.aluPlain;
   const headMat = ownM(new THREE.MeshBasicMaterial({ color: 0x333333 }));
   const tailMat = ownM(new THREE.MeshBasicMaterial({ color: 0x220000 }));
   const fogMat = ownM(new THREE.MeshBasicMaterial({ color: 0x332200 }));
+  const lensAmber = ownM(new THREE.MeshStandardMaterial({ color: 0x7a3600, emissive: 0x3a1600, roughness: 0.25, metalness: 0.1 }));
+  const lensWhite = ownM(new THREE.MeshStandardMaterial({ color: 0xd8d8d0, emissive: 0x202020, roughness: 0.2, metalness: 0.1 }));
+  const reflMat = ownM(new THREE.MeshStandardMaterial({ color: 0x600000, emissive: 0x300000, roughness: 0.3 }));
   const lamps = [];
-  for (const s of [-1, 1]) {
-    // 丸目4灯
-    bag.add(G.box, chromeOpt ? M.chrome : M.blackPlastic, mtx(s * 0.975, 1.4, -5.945, 0.5, 0.26, 0.05));
-    for (const x of [0.86, 1.09]) {
-      bag.add(G.lens, headMat, mtx(s * x, 1.4, -5.975, 0.19, 0.19, 0.04));
-      bag.add(G.bezel, M.chrome, mtx(s * x, 1.4, -5.995, 0.21, 0.21, 0.3));
-      lamps.push({ x: s * x, y: 1.4, z: -6.05, kind: 'head' });
-    }
-    addMarker(s * 1.1, 1.62, -5.93, MC.amber, { deco: false, base: true, turn: s, rim: 'z' });
-    addMarker(s * 1.262, 1.55, -5.55, MC.amber, { deco: false, turn: s, rim: 'x' }); // サイドウインカー
-    // ミラー
-    bag.add(G.cyl, trimMat, mtx(s * 1.38, 2.95, -5.8, 0.035, 0.32, 0.035, 0, 0, s * PI / 2));
-    bag.add(G.cyl, trimMat, mtx(s * 1.52, 2.6, -5.8, 0.03, 0.75, 0.03));
-    bag.add(G.box, M.blackPlastic, mtx(s * 1.54, 2.55, -5.77, 0.07, 0.5, 0.24));
-    bag.add(G.box, M.glassDark, mtx(s * 1.54, 2.55, -5.735, 0.06, 0.46, 0.2));
-    // キャブ屋根のマーカー
-    addMarker(s * 0.9, 3.36, -5.85, MC.amber, { deco: false, base: true });
+  const andonMats = [];
+  const tr = cfg.torii || 0;
+  const addTmp = (g, m) => { bag.add(g, m); g.dispose(); };
+
+  // ---- シャシー（キャブや荷箱の隙間から覗く骨組み）----
+  for (const x of [-0.45, 0.45]) bag.add(G.box, M.darkMetal, mtx(x, 0.86, 0.05, 0.16, 0.26, 11.7));
+  for (const z of [-5.3, -3.75, -1.95, 0, 1.95, 3.55, 5.4]) bag.add(G.box, M.darkMetal, mtx(0, 0.86, z, 0.92, 0.14, 0.09));
+  for (const z of [-4.6, -2.9]) {
+    bag.add(G.box, M.darkMetal, mtx(0, 0.5, z, 1.72, 0.11, 0.11));
+    for (const s of [-1, 1]) bag.add(G.box, M.darkMetal, mtx(s * 0.45, 0.66, z, 0.09, 0.07, 1.1));
   }
-  addMarker(0, 3.36, -5.85, MC.amber, { deco: false, base: true });
+  for (const z of [2.9, 4.2]) {
+    bag.add(G.cyl, M.darkMetal, mtx(0, 0.52, z, 0.15, 1.95, 0.15, 0, 0, PI / 2));
+    bag.add(G.sphere, M.darkMetal, mtx(0, 0.52, z, 0.44, 0.4, 0.42));
+  }
+  for (const s of [-1, 1]) bag.add(G.box, M.darkMetal, mtx(s * 0.45, 0.64, 3.55, 0.09, 0.09, 2.0));
+  bag.add(G.cyl, M.darkMetal, mtx(0, 0.58, 0.9, 0.11, 3.7, 0.11, PI / 2));
+  // 燃料タンク（角の丸いアルミ・締めバンド・給油口）、エアタンク、バッテリー箱
+  bag.add(G.fuelTank, M.aluPlain, mtx(0.93, 0.8, -1.35));
+  for (const z of [-1.8, -0.9]) bag.add(G.box, M.darkMetal, mtx(0.93, 0.8, z, 0.52, 0.58, 0.05));
+  bag.add(G.cyl, M.chrome, mtx(1.0, 1.09, -1.62, 0.12, 0.05, 0.12));
+  for (const z of [-2.1, -1.6]) bag.add(G.cyl, M.darkMetal, mtx(-0.95, 0.85, z, 0.32, 0.45, 0.32, PI / 2));
+  bag.add(G.box, M.blackPlastic, mtx(-0.95, 0.76, -0.6, 0.5, 0.45, 0.7));
+  bag.add(G.cyl, M.darkMetal, mtx(-0.75, 0.5, 1.2, 0.18, 1.6, 0.18, PI / 2));
+
+  // ---- キャブ：グリル面の下半分と、窓から上を絞って前に寝かせた上半分 ----
+  bag.add(G.cabLower, paintMat);
+  bag.add(G.cabUpper, paintMat);
+  bag.add(G.cabSkirt, paintMat);
+  bag.add(G.wellLiner, M.wellLiner, mtx(0, 0.52, -4.6));
+  for (const s of [-1, 1]) bag.add(G.archLip, darkTrim, mtx(s * (CAB.hw + 0.006), 0.52, -4.6));
+  // フロントガラス：黒い縁取りの広い2枚窓
+  const wy = 2.64, wc = Math.cos(RAKE);
+  bag.add(G.plane, M.blackPlastic, wsMtx(0, wy, 2.12, 0.92 / wc, 1, 0.004));
+  bag.add(G.plane, M.glassDark, wsMtx(0, wy, 2.02, 0.84 / wc, 1, 0.008));
+  bag.add(G.box, M.blackPlastic, wsMtx(0, wy, 0.05, 0.86 / wc, 0.02, 0.012));
+  if (chromeOpt) {
+    for (const y of [wy - 0.455, wy + 0.455]) bag.add(G.box, M.chrome, wsMtx(0, y, 2.14, 0.03, 0.02, 0.008));
+    for (const s of [-1, 1]) bag.add(G.box, M.chrome, wsMtx(s * 1.065, wy, 0.03, 0.94 / wc, 0.02, 0.008));
+  }
+  for (const s of [-1, 1]) bag.add(G.box, M.blackPlastic, wsMtx(s * 0.5 - 0.05, 2.28, 0.86, 0.025, 0.02, 0.016, s * 0.14));
+  // 前面：顔の上縁、飾り線、奥まった黒いグリル、立体的な灯体
+  const FZ = CAB.front;
+  const pinMain = paintIdx === 4 ? M.pinRed : M.pinGold;
+  const pinSub = paintIdx === 2 ? M.pinGold : M.pinRed;
+  bag.add(G.box, trimMat, mtx(0, 2.1, FZ - 0.018, 2.26, 0.06, 0.04));
+  bag.add(G.box, pinSub, mtx(0, 2.01, FZ - 0.004, 2.24, 0.022, 0.012));
+  const gyc = 1.655;
+  // 灯体とグリルをまとめる黒い顔の帯
+  bag.add(G.box, M.blackPlastic, mtx(0, 1.62, FZ - 0.006, 2.3, 0.74, 0.012));
+  bag.add(G.plane, M.blackPlastic, mtx(0, gyc, FZ - 0.003, 1.22, 0.56, 1, 0, PI));
+  for (let k = 0; k < 7; k++) bag.add(G.box, chromeOpt ? M.chrome : M.darkMetal, mtx(0, gyc - 0.225 + k * 0.075, FZ - 0.03, 1.2, 0.024, 0.055, -0.55));
+  bag.add(G.grilleFrame, trimMat, mtx(0, gyc, FZ - 0.045));
+  bag.add(G.bezel, M.pinGold, mtx(0, gyc, FZ - 0.1, 0.17, 0.17, 0.4));
+  bag.add(G.lens, M.chrome, mtx(0, gyc, FZ - 0.095, 0.15, 0.15, 0.03));
+  for (const s of [-1, 1]) {
+    // 丸目4灯：台座に埋めたメッキのカップと奥のレンズ
+    bag.add(G.lampBase, chromeOpt ? M.chrome : M.blackPlastic, mtx(s * 0.975, 1.43, FZ - 0.04));
+    for (const x of [0.855, 1.095]) {
+      bag.add(G.lampCup, M.chrome, mtx(s * x, 1.43, FZ - 0.08));
+      bag.add(G.lens, headMat, mtx(s * x, 1.43, FZ - 0.1, 0.18, 0.18, 0.03));
+      lamps.push({ x: s * x, y: 1.43, z: FZ - 0.17, kind: 'head' });
+    }
+    // ウインカーと車幅灯
+    bag.add(G.turnBase, chromeOpt ? M.chrome : M.blackPlastic, mtx(s * 0.975, 1.69, FZ - 0.025));
+    bag.add(G.box, lensAmber, mtx(s * 0.87, 1.69, FZ - 0.054, 0.14, 0.09, 0.01));
+    addMarker(s * 1.08, 1.69, FZ - 0.07, MC.amber, { deco: false, base: true, turn: s, rim: 'z' });
+    addMarker(s * 1.262, 1.55, -5.55, MC.amber, { deco: false, turn: s, rim: 'x' }); // サイドウインカー
+  }
+  if (chromeOpt) bag.add(uvPlaneTmp(2.2, 0.08), M.chromeUroko, mtx(0, 1.205, FZ - 0.004, 1, 1, 1, 0, PI));
+  else bag.add(G.box, M.aluPlain, mtx(0, 1.215, FZ - 0.008, 2.1, 0.012, 0.02));
+
+  // ---- キャブの横：窓・ドアの合わせ目・取っ手・ステップ・ミラー ----
+  const doorTex = ownT(T.makeDoorLetteringTexture(name));
+  const doorMat = ownM(new THREE.MeshStandardMaterial({ map: doorTex, transparent: true, alphaTest: 0.35, metalness: 0.55, roughness: 0.3, envMap: assets.env, envMapIntensity: 0.9 }));
+  for (const s of [-1, 1]) {
+    bag.add(G.plane, M.blackPlastic, cabSideMtx(s, 2.66, -5.05, 1.24, 0.86, 1, 0.003, true));
+    bag.add(G.plane, M.glassDark, cabSideMtx(s, 2.66, -5.05, 1.16, 0.78, 1, 0.006, true));
+    bag.add(G.box, M.blackPlastic, cabSideMtx(s, 2.66, -5.4, 0.02, 0.78, 0.035, 0.008));
+    if (chromeOpt) {
+      for (const y of [2.225, 3.095]) bag.add(G.box, M.chrome, cabSideMtx(s, y, -5.05, 0.02, 0.03, 1.27, 0.008));
+      for (const z of [-5.68, -4.42]) bag.add(G.box, M.chrome, cabSideMtx(s, 2.66, z, 0.02, 0.9, 0.03, 0.008));
+    }
+    bag.add(G.box, trimMat, cabSideMtx(s, 3.17, -4.95, 0.035, 0.03, 1.55, 0.012)); // 雨どい
+    for (const z of [-5.72, -4.36]) {
+      bag.add(G.box, M.blackPlastic, mtx(s * (CAB.hw + 0.001), 1.68, z, 0.01, 0.98, 0.012));
+      bag.add(G.box, M.blackPlastic, cabSideMtx(s, 2.68, z, 0.01, 0.98, 0.012, 0.001));
+    }
+    bag.add(G.box, pinMain, mtx(s * 1.249, 1.95, -4.79, 0.012, 0.05, 2.06));
+    bag.add(G.box, pinSub, mtx(s * 1.249, 1.875, -4.79, 0.012, 0.022, 2.06));
+    bag.add(G.plane, doorMat, mtx(s * 1.257, 1.5, -5.03, 1.12, 0.42, 1, 0, s * PI / 2));
+    bag.add(G.box, M.blackPlastic, mtx(s * 1.246, 2.03, -4.56, 0.01, 0.08, 0.26));
+    bag.add(G.box, trimMat, mtx(s * 1.258, 2.03, -4.56, 0.025, 0.035, 0.22)); // ドアハンドル
+    bag.add(G.cyl, trimMat, rodMtx([s * 1.3, 1.42, -4.22], [s * 1.3, 2.08, -4.22], 0.018)); // 乗降グリップ
+    for (const y of [1.45, 2.05]) bag.add(G.box, trimMat, mtx(s * 1.272, y, -4.22, 0.06, 0.03, 0.03));
+    // 二段ステップ
+    bag.add(G.box, tread, mtx(s * 1.2, 0.93, -3.86, 0.16, 0.03, 0.36));
+    bag.add(G.box, M.blackPlastic, mtx(s * 1.13, 0.6, -3.86, 0.26, 0.045, 0.4));
+    bag.add(G.box, tread, mtx(s * 1.14, 0.627, -3.86, 0.23, 0.012, 0.37));
+    for (const z of [-4.05, -3.67]) bag.add(G.box, M.blackPlastic, mtx(s * 1.12, 0.74, z, 0.22, 0.28, 0.025));
+    // コの字のミラーステー（角を落とし、斜めの支え付き）と大きなミラー
+    const mx = s * 1.56, mz = -5.84;
+    const st = [[s * 1.16, 3.0, -5.62], [s * 1.47, 3.0, -5.8], [mx, 2.92, mz], [mx, 2.3, mz], [s * 1.47, 2.2, -5.8], [s * 1.24, 2.12, -5.66]];
+    for (let k = 0; k < st.length - 1; k++) bag.add(G.cyl, trimMat, rodMtx(st[k], st[k + 1], 0.026));
+    for (let k = 1; k < st.length - 1; k++) bag.add(G.sphere, trimMat, mtx(st[k][0], st[k][1], st[k][2], 0.056, 0.056, 0.056));
+    for (const k of [0, st.length - 1]) bag.add(G.box, M.blackPlastic, mtx(st[k][0], st[k][1], st[k][2], 0.05, 0.09, 0.12));
+    bag.add(G.cyl, trimMat, rodMtx([s * 1.245, 1.9, -5.4], [mx, 2.42, mz], 0.018));
+    bag.add(G.mirrorHead, M.blackPlastic, mtx(s * 1.66, 2.61, mz - 0.01));
+    bag.add(G.plane, M.chrome, mtx(s * 1.66, 2.61, mz + 0.032, 0.22, 0.45, 1));
+  }
+  // 窓の上の小さなひさし（車体色。バイザーを付けると隠れるので付けない）
+  if (!cfg.visor) addTmp(tiltX(planSlab([[-1.12, -5.7], [1.12, -5.7], [1.1, -5.9], [1.02, -5.95], [-1.02, -5.95], [-1.1, -5.9]], 3.16, 0.05, 0.015), -0.05, 3.18, -5.7), paintMat);
+  // 屋根の前のマーカー台と、天窓
+  bag.add(G.box, M.blackPlastic, mtx(0, 3.33, -5.72, 1.95, 0.06, 0.1));
+  for (const x of [-0.9, 0, 0.9]) addMarker(x, 3.4, -5.74, MC.amber, { deco: false, base: true });
+  bag.add(G.box, M.blackPlastic, mtx(0, 3.415, -3.98, 0.72, 0.04, 0.5));
+  bag.add(G.box, M.glassDark, mtx(0, 3.43, -3.98, 0.62, 0.02, 0.4));
 
   // ---- キャブ内装（運転席視点用）----
   const inner = new MergeBag();
   inner.add(G.box, M.interior, mtx(0, 2.0, -5.6, 2.3, 0.32, 0.62));
   inner.add(G.box, M.interior, mtx(0.6, 2.2, -5.5, 0.6, 0.12, 0.3));
-  inner.add(G.box, M.interior, mtx(0, 3.2, -5.75, 2.4, 0.18, 0.5));
+  inner.add(G.box, M.interior, mtx(0, 3.17, -5.52, 2.16, 0.16, 0.34));
   for (const s of [-1, 1]) {
-    inner.add(G.box, M.interior, mtx(s * 1.17, 2.66, -5.88, 0.12, 1.05, 0.12));
-    inner.add(G.plane, M.interior, mtx(s * 1.2, 1.75, -5.0, 1.9, 1.2, 1, 0, -s * PI / 2));
-    inner.add(G.box, M.interior, mtx(s * 1.2, 3.18, -5.0, 0.08, 0.3, 1.9));
-    inner.add(G.box, M.interior, mtx(s * 1.2, 2.64, -4.42, 0.08, 0.9, 0.12));
+    inner.add(G.box, M.interior, mtx(s * 1.07, wy, wsZ(wy) + 0.07, 0.1, 0.92 / wc, 0.08, RAKE));
+    inner.add(G.plane, M.interior, mtx(s * 1.18, 1.75, -4.98, 1.84, 1.2, 1, 0, -s * PI / 2));
+    inner.add(G.box, M.interior, mtx(s * 1.09, 3.18, -4.95, 0.08, 0.26, 1.6));
+    inner.add(G.box, M.interior, mtx(s * 1.1, 2.64, -4.42, 0.08, 0.9, 0.12));
     inner.add(G.box, M.seat, mtx(s * 0.6, 1.75, -4.45, 0.6, 0.18, 0.55));
     inner.add(G.box, M.seat, mtx(s * 0.6, 2.25, -4.15, 0.58, 0.85, 0.15, -0.15));
   }
-  inner.add(G.plane, M.interior, mtx(0, 2.3, -3.68, 2.4, 2.2, 1, 0, PI));
+  inner.add(G.plane, M.interior, mtx(0, 2.25, -3.7, 2.3, 2.1, 1, 0, PI));
   inner.add(G.cyl, M.blackPlastic, mtx(0.6, 2.05, -5.25, 0.07, 0.6, 0.07, -0.9));
   if (cfg.interior > 0) {
     const curtain = M.curtain;
-    inner.add(G.plane, curtain, mtx(0, 3.02, -5.9, 2.25, 0.26, 1));
+    inner.add(G.plane, curtain, mtx(0, 3.0, -5.74, 2.1, 0.24, 1));
     for (const s of [-1, 1]) {
-      inner.add(G.plane, curtain, mtx(s * 1.08, 2.66, -5.86, 0.22, 1.0, 1));
-      inner.add(G.plane, curtain, mtx(s * 1.19, 3.0, -5.05, 1.1, 0.25, 1, 0, -s * PI / 2));
+      inner.add(G.plane, curtain, mtx(s * 1.02, 2.66, -5.72, 0.2, 0.9, 1));
+      inner.add(G.plane, curtain, mtx(s * 1.11, 3.0, -5.05, 1.1, 0.25, 1, 0, -s * PI / 2));
     }
     // シャンデリア
     for (let k = 0; k < 7; k++) {
@@ -294,9 +355,10 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   steerWheel.add(spoke);
   body.add(steerWheel);
 
-  // ---- 荷箱（ウイング）----
+  // ---- 荷箱（ウイング）：上枠・一段引っ込んだ絵の板・あおり・根太 ----
   const boxF = -3.5, boxR = 5.95, boxB = 1.2, boxT = 3.78, hw = 1.245;
   const boxL = boxR - boxF, boxH = boxT - boxB, boxZ = (boxF + boxR) / 2, boxY = (boxB + boxT) / 2;
+  const artF = boxF + 0.22, artR = boxR - 0.22, artB = 1.46, artT = 3.66;
   const sb = cfg.sideBumper || 0;
   let sideMat;
   const art = cfg.boxArt || 0;
@@ -308,75 +370,189 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
     const t = ownT(T.makeBoxArt(art, name));
     sideMat = ownM(new THREE.MeshPhysicalMaterial({ map: t, roughness: 0.4, metalness: 0.05, clearcoat: 0.45, clearcoatRoughness: 0.12, envMap: assets.env, envMapIntensity: 0.55, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.1 }));
   }
+  const fenderMat = chromeOpt ? M.chrome : M.blackPlastic;
   for (const s of [-1, 1]) {
-    bag.add(G.plane, sideMat, mtx(s * hw, boxY, boxZ, boxL, boxH, 1, 0, s * PI / 2));
+    bag.add(G.plane, sideMat, mtx(s * hw, (artB + artT) / 2, (artF + artR) / 2, artR - artF, artT - artB, 1, 0, s * PI / 2));
     if (art === 4) {
       const lt = ownT(T.makeChromeLetteringTexture(name));
       const lm = ownM(new THREE.MeshStandardMaterial({ map: lt, transparent: true, roughness: 0.3, metalness: 0.5, envMap: assets.env, alphaTest: 0.05 }));
-      bag.add(G.plane, lm, mtx(s * (hw + 0.006), boxY, boxZ, boxL, boxH, 1, 0, s * PI / 2));
+      bag.add(G.plane, lm, mtx(s * (hw + 0.006), (artB + artT) / 2, (artF + artR) / 2, artR - artF, artT - artB, 1, 0, s * PI / 2));
     }
-    // 枠
-    bag.add(G.box, trimMat, mtx(s * (hw + 0.02), boxT - 0.04, boxZ, 0.06, 0.1, boxL + 0.04));
-    bag.add(G.box, trimMat, mtx(s * (hw + 0.02), boxB + 0.05, boxZ, 0.07, 0.12, boxL + 0.04));
-    for (const z of [boxF + 0.03, boxR - 0.03]) bag.add(G.box, trimMat, mtx(s * (hw + 0.01), boxY, z, 0.08, boxH, 0.08));
-    // サイドガード／サイドバンパー
+    for (const [z0, z1] of [[boxF, artF], [artR, boxR]]) bag.add(G.plane, M.aluPlain, mtx(s * hw, boxY, (z0 + z1) / 2, z1 - z0, boxH, 1, 0, s * PI / 2));
+    // 上枠（丸みのあるレール）と絵の下の帯
+    bag.add(G.box, trimMat, mtx(s * (hw + 0.02), boxT - 0.07, boxZ, 0.06, 0.14, boxL + 0.02));
+    bag.add(G.cylHi, trimMat, mtx(s * hw, boxT - 0.005, boxZ, 0.1, boxL + 0.02, 0.1, PI / 2));
+    bag.add(G.box, trimMat, mtx(s * (hw + 0.03), artB - 0.005, boxZ, 0.05, 0.045, boxL));
+    // あおり（横の溝と留め具）
+    bag.add(G.box, chromeOpt ? M.chrome : M.aluPlain, mtx(s * (hw + 0.02), 1.32, boxZ, 0.05, 0.24, boxL));
+    if (chromeOpt) bag.add(uvPlaneTmp(boxL - 0.1, 0.13), M.chromeUroko, mtx(s * (hw + 0.047), 1.32, boxZ, 1, 1, 1, 0, s * PI / 2));
+    else for (const y of [1.28, 1.36]) bag.add(G.box, M.darkMetal, mtx(s * (hw + 0.046), y, boxZ, 0.006, 0.014, boxL - 0.1));
+    for (const z of [boxF + 0.9, boxZ - 1.6, boxZ + 1.6, boxR - 0.9]) {
+      bag.add(G.box, M.chrome, mtx(s * (hw + 0.058), 1.39, z, 0.03, 0.09, 0.08));
+      bag.add(G.box, M.darkMetal, mtx(s * (hw + 0.052), 1.26, z, 0.02, 0.08, 0.05));
+    }
+    // 角柱
+    for (const z of [boxF + 0.06, boxR - 0.06]) bag.add(G.box, trimMat, mtx(s * hw, boxY, z, 0.1, boxH, 0.12));
+    // サイドガード／サイドバンパー（前バンパーの下端の高さで線をつなぐ）
     if (sb === 0) {
-      if (chromeOpt) bag.add(G.plane, M.chromeUroko, mtx(s * 1.19, 0.82, 0, 4.2, 0.48, 1, 0, s * PI / 2));
-      else for (const y of [0.68, 0.95]) bag.add(G.box, M.aluPlain, mtx(s * 1.19, y, 0, 0.04, 0.12, 4.2));
+      const bm = chromeOpt ? M.chrome : M.aluPlain;
+      bag.add(G.box, bm, mtx(s * 1.2, 0.66, 0, 0.05, 0.12, 4.5));
+      bag.add(G.box, bm, mtx(s * 1.2, 0.94, 0, 0.05, 0.1, 4.5));
+      if (chromeOpt) bag.add(uvPlaneTmp(4.4, 0.18), M.chromeUroko, mtx(s * 1.19, 0.8, 0, 1, 1, 1, 0, s * PI / 2));
+      for (const z of [-2.0, 0, 2.0]) bag.add(G.box, M.darkMetal, mtx(s * 1.08, 0.8, z, 0.2, 0.4, 0.05));
+      for (const z of [-2.24, 2.24]) bag.add(G.box, bm, mtx(s * 1.2, 0.8, z, 0.05, 0.4, 0.04));
     } else {
-      const sl = 4.5, sx = s * 1.25;
-      bag.add(G.box, M.chrome, mtx(sx, 0.8, 0, 0.06, sb === 2 ? 0.62 : 0.5, sl));
-      bag.add(G.cyl, M.chrome, mtx(s * 1.275, sb === 2 ? 1.12 : 1.06, 0, 0.08, sl, 0.08, PI / 2));
-      for (const z of [-sl / 2, sl / 2]) bag.add(G.box, M.chrome, mtx(sx - s * 0.06, 0.8, z, 0.16, sb === 2 ? 0.62 : 0.5, 0.05));
+      const sl = 4.5, top = sb === 2 ? 1.14 : 1.09;
+      addTmp(sideBumperGeo(s, sb === 2, sl), M.chrome);
+      bag.add(G.cyl, M.chrome, rodMtx([s * 1.255, top, -sl / 2 + 0.12], [s * 1.255, top, sl / 2 - 0.12], 0.035));
+      for (const z of [-1.8, 0, 1.8]) bag.add(G.box, M.darkMetal, mtx(s * 1.02, 0.8, z, 0.24, 0.3, 0.06));
       if (sb === 1) {
         for (let k = 0; k < 8; k++) addMarker(s * 1.3, 0.82, -1.93 + k * 0.55, MC.amber, { phase: k / 8, rim: 'x' });
       } else {
-        bag.add(G.plane, M.chromeUroko, mtx(s * 1.283, 0.8, 0, sl - 0.1, 0.36, 1, 0, s * PI / 2));
+        bag.add(uvPlaneTmp(3.9, 0.36), M.chromeUroko, mtx(s * 1.303, 0.8, 0, 1, 1, 1, 0, s * PI / 2));
         for (let k = 0; k < 9; k++) {
           addMarker(s * 1.3, 0.97, -2.0 + k * 0.5, RAINBOW[k % 8], { phase: k / 9, rim: 'x' });
           addMarker(s * 1.3, 0.62, -2.0 + k * 0.5, RAINBOW[(k + 4) % 8], { phase: k / 9 + 0.5, rim: 'x' });
         }
       }
     }
-    // 後輪フェンダー
-    bag.add(G.box, chromeOpt ? M.chrome : M.blackPlastic, mtx(s * 0.98, 1.15, 3.55, 0.62, 0.05, 2.6));
+    // タイヤを包むフェンダー
+    bag.add(G.fender2, fenderMat, mtx(s * 1.05, 0, 0));
+    bag.add(G.fenderRear, fenderMat, mtx(s * 0.93, 0, 0));
   }
+  // 床と根太（横から覗く骨組み）
+  bag.add(G.box, M.darkMetal, mtx(0, 1.165, boxZ, 2.2, 0.07, boxL));
+  for (let z = boxF + 0.25; z < boxR - 0.15; z += 0.45) bag.add(G.box, M.darkMetal, mtx(0, 1.14, z, 2.42, 0.08, 0.07));
+  // 屋根：中央の梁と横リブ
   bag.add(G.plane, M.aluPlain, mtx(0, boxT, boxZ, 2 * hw, boxL, 1, -PI / 2));
+  bag.add(G.box, trimMat, mtx(0, boxT + 0.03, boxZ, 0.16, 0.06, boxL));
+  for (let z = boxF + 0.4; z < boxR - 0.3; z += 0.62) bag.add(G.box, M.steelWheel, mtx(0, boxT + 0.012, z, 2 * hw - 0.1, 0.024, 0.05));
+  // 箱の前面（キャブの上に見える部分）
   bag.add(G.plane, M.aluPlain, mtx(0, boxY, boxF, 2 * hw, boxH, 1, 0, PI));
-  bag.add(G.box, M.darkMetal, mtx(0, boxB - 0.06, boxZ, 2.3, 0.12, boxL));
-  const rearTex = ownT(T.makeRearDoorTexture(name, art > 0 && art < 4));
-  const rearMat = ownM(new THREE.MeshStandardMaterial({ map: rearTex, roughness: 0.4, metalness: 0.3, envMap: assets.env, envMapIntensity: 0.5 }));
-  bag.add(G.plane, rearMat, mtx(0, boxY, boxR + 0.002, 2 * hw, boxH, 1));
-  bag.add(G.box, trimMat, mtx(0, boxT - 0.04, boxR + 0.02, 2 * hw + 0.04, 0.1, 0.06));
-  // リアバンパー・突入防止
-  bag.add(G.box, M.darkMetal, mtx(0, 0.62, boxR - 0.15, 2.3, 0.2, 0.12));
-  for (const s of [-1, 1]) bag.add(G.box, M.darkMetal, mtx(s * 0.6, 0.85, boxR - 0.35, 0.1, 0.45, 0.5));
-  // 反射板
-  for (const s of [-1, 1]) bag.add(G.plane, ownM(new THREE.MeshStandardMaterial({ color: 0x500000, emissive: 0x300000, roughness: 0.3 })), mtx(s * 0.6, 0.62, boxR - 0.08, 0.5, 0.08, 1));
+  for (const y of [3.52, 3.66]) bag.add(G.box, M.steelWheel, mtx(0, y, boxF - 0.012, 2 * hw - 0.1, 0.03, 0.024));
+  if (!tr) bag.add(G.box, trimMat, mtx(0, boxT - 0.04, boxF - 0.03, 2 * hw + 0.02, 0.1, 0.07));
 
-  // ---- バンパー ----
+  // ---- 後ろ姿：引っ込んだ観音扉、ヒンジ・ロック棒とハンドル、厚い枠と庇 ----
+  const dW = 2 * (hw - 0.13), dB = boxB + 0.14, dT = boxT - 0.16, dY = (dB + dT) / 2, dH = dT - dB;
+  const rearTex = ownT(T.makeRearDoorTexture(name, art));
+  if (art === 4) {
+    bag.add(G.plane, M.chrome, mtx(0, dY, boxR + 0.002, dW, dH, 1));
+    const rlm = ownM(new THREE.MeshStandardMaterial({ map: rearTex, transparent: true, alphaTest: 0.05, roughness: 0.3, metalness: 0.5, envMap: assets.env }));
+    bag.add(G.plane, rlm, mtx(0, dY, boxR + 0.006, dW, dH, 1));
+  } else {
+    const rearMat = ownM(new THREE.MeshStandardMaterial(art
+      ? { map: rearTex, roughness: 0.38, metalness: 0.1, envMap: assets.env, envMapIntensity: 0.5, emissive: 0xffffff, emissiveMap: rearTex, emissiveIntensity: 0.1 }
+      : { map: rearTex, roughness: 0.4, metalness: 0.35, envMap: assets.env, envMapIntensity: 0.5 }));
+    bag.add(G.plane, rearMat, mtx(0, dY, boxR + 0.002, dW, dH, 1));
+  }
+  for (const s of [-1, 1]) bag.add(G.box, trimMat, mtx(s * (hw - 0.065), boxY, boxR + 0.03, 0.13, boxH, 0.1));
+  bag.add(G.box, trimMat, mtx(0, boxT - 0.08, boxR + 0.03, 2 * hw, 0.16, 0.1));
+  bag.add(G.box, trimMat, mtx(0, boxB + 0.07, boxR + 0.03, 2 * hw, 0.14, 0.1));
+  addTmp(tiltX(planSlab([[-hw - 0.03, boxR - 0.02], [hw + 0.03, boxR - 0.02], [hw + 0.03, boxR + 0.12], [hw - 0.03, boxR + 0.17], [-hw + 0.03, boxR + 0.17], [-hw - 0.03, boxR + 0.12]], boxT - 0.005, 0.035, 0.01), 0.1, boxT, boxR), trimMat);
+  bag.add(G.box, M.blackPlastic, mtx(0, dY, boxR + 0.006, 0.014, dH, 0.006));
+  for (const x of [-0.022, 0.022]) bag.add(G.box, trimMat, mtx(x, dY, boxR + 0.012, 0.018, dH, 0.012));
+  const rodMat = chromeOpt ? M.chrome : M.aluPlain;
+  for (const s of [-1, 1]) {
+    for (const y of [1.55, 2.2, 2.85, 3.38]) {
+      bag.add(G.box, trimMat, mtx(s * 1.06, y, boxR + 0.02, 0.12, 0.07, 0.035));
+      bag.add(G.cyl, trimMat, mtx(s * 1.1, y, boxR + 0.045, 0.04, 0.1, 0.04));
+    }
+    for (const x of [s * 0.3, s * 0.8]) {
+      bag.add(G.cyl, rodMat, rodMtx([x, dB + 0.02, boxR + 0.05], [x, dT - 0.02, boxR + 0.05], 0.02));
+      for (const y of [dB + 0.06, dT - 0.06]) bag.add(G.box, M.darkMetal, mtx(x, y, boxR + 0.04, 0.08, 0.1, 0.05));
+      for (const y of [1.95, 2.95]) bag.add(G.box, rodMat, mtx(x, y, boxR + 0.035, 0.07, 0.035, 0.035));
+      bag.add(G.cyl, rodMat, rodMtx([x, 2.2, boxR + 0.075], [x - s * 0.2, 2.08, boxR + 0.075], 0.016));
+      bag.add(G.box, rodMat, mtx(x - s * 0.21, 2.08, boxR + 0.05, 0.04, 0.06, 0.05));
+    }
+    addMarker(s * (hw - 0.065), boxT - 0.12, boxR + 0.1, MC.red, { deco: false, base: true });
+  }
+  // テール台・ナンバー・突入防止バー
+  bag.add(G.box, M.darkMetal, mtx(0, 0.92, boxR - 0.12, 2.36, 0.24, 0.14));
+  for (const s of [-1, 1]) bag.add(G.box, M.darkMetal, mtx(s * 0.45, 0.92, boxR - 0.3, 0.12, 0.2, 0.3));
+  bag.add(G.box, M.darkMetal, mtx(0, 0.47, boxR - 0.16, 2.3, 0.14, 0.1));
+  for (const s of [-1, 1]) {
+    bag.add(G.box, M.darkMetal, mtx(s * 0.6, 0.67, boxR - 0.2, 0.08, 0.34, 0.08));
+    bag.add(G.plane, reflMat, mtx(s * 0.62, 0.47, boxR - 0.108, 0.42, 0.06, 1));
+  }
+  const rl = cfg.rear || 0;
+  for (const s of [-1, 1]) {
+    if (rl === 0) {
+      bag.add(G.tailUnit, M.blackPlastic, mtx(s * 0.8, 0.92, boxR + 0.01));
+      bag.add(G.box, tailMat, mtx(s * 0.8, 0.92, boxR + 0.072, 0.22, 0.13, 0.008));
+      bag.add(G.box, lensWhite, mtx(s * 0.6, 0.92, boxR + 0.072, 0.12, 0.13, 0.008));
+      lamps.push({ x: s * 0.8, y: 0.92, z: boxR + 0.12, kind: 'tail' });
+      addMarker(s * 1.0, 0.92, boxR + 0.1, MC.amber, { deco: false, turn: s, rim: 'z' }); // リアウインカー
+    } else {
+      bag.add(G.tailPlate, M.chrome, mtx(s * 0.8, 0.92, boxR));
+      for (let k = 0; k < 3; k++) {
+        const x = s * (0.5 + k * 0.25);
+        bag.add(G.lampCup, M.chrome, mtx(x, 0.92, boxR + 0.04, 1, 1, 1, 0, PI));
+        bag.add(G.lens, tailMat, mtx(x, 0.92, boxR + 0.06, 0.18, 0.18, 0.02));
+        lamps.push({ x, y: 0.92, z: boxR + 0.14, kind: 'tail' });
+      }
+      addMarker(s * 1.16, 1.12, boxR + 0.07, MC.amber, { deco: false, turn: s, rim: 'z' }); // リアウインカー
+    }
+  }
+  if (rl === 2) {
+    const rt = ownT(T.makeAndonTexture(name, 1));
+    const rm = ownM(new THREE.MeshBasicMaterial({ map: rt, color: new THREE.Color(1.5, 1.5, 1.5) }));
+    andonMats.push(rm);
+    bag.add(G.box, M.chrome, mtx(0, 0.67, boxR - 0.06, 1.3, 0.25, 0.08));
+    bag.add(G.plane, rm, mtx(0, 0.67, boxR - 0.018, 1.2, 0.2, 1));
+    for (let k = 0; k < 10; k++) {
+      addMarker(-1.1 + k * 0.245, boxT - 0.25, boxR + 0.06, RAINBOW[k % 8], { phase: k / 10, rim: 'z' });
+      addMarker(-1.1 + k * 0.245, 0.47, boxR - 0.13, MC.amber, { phase: k / 10 + 0.5, rim: 'z' });
+    }
+  }
+
+  // ---- 泥除け ----
+  const longFlap = cfg.mudflap > 0;
+  const flapMat = longFlap ? ownM(new THREE.MeshStandardMaterial({ map: ownT(T.makeMudflapTexture(name)), roughness: 0.8, side: THREE.DoubleSide })) : M.rubber;
+  for (const s of [-1, 1]) {
+    const fh = longFlap ? 1.06 : 0.55, fz = 5.0;
+    bag.add(G.plane, flapMat, mtx(s * 0.93, 1.12 - fh / 2, fz, 0.58, fh, 1));
+    if (!longFlap) bag.add(G.plane, flapMat, mtx(s * 0.93, 1.12 - fh / 2, fz, 0.58, fh, 1, 0, PI));
+    bag.add(G.box, longFlap ? M.chrome : M.darkMetal, mtx(s * 0.93, 1.13, fz, 0.64, 0.05, 0.05));
+    if (longFlap) for (const x of [0.64, 1.22]) bag.add(G.box, M.chrome, mtx(s * x, 1.12 - fh / 2, fz + 0.005, 0.02, fh, 0.012));
+  }
+
+  // ---- 前バンパー（幅いっぱいの低い角／舟形。折り返し・段・埋め込み灯・縁のハイライト）----
+  bag.add(G.box, M.blackPlastic, mtx(0, 1.06, -5.9, 2.3, 0.2, 0.06));
   const bl = cfg.bumper || 0;
-  let bumperFront = -6.1, plateY = 0.8, plateZ = bumperFront - 0.012;
+  let bumperFront, plateY, plateZ;
   if (bl === 0) {
-    bag.add(G.box, M.darkMetal, mtx(0, 0.82, -5.98, 2.4, 0.38, 0.24));
+    addTmp(planSlab([[-1.25, -5.93], [1.25, -5.93], [1.25, -6.04], [1.18, -6.1], [-1.18, -6.1], [-1.25, -6.04]], 0.84, 0.2, 0.02), M.darkMetal);
+    addTmp(planSlab([[-1.23, -5.93], [1.23, -5.93], [1.23, -6.08], [1.14, -6.16], [-1.14, -6.16], [-1.23, -6.08]], 0.62, 0.22, 0.02), M.darkMetal);
+    bag.add(G.box, M.aluPlain, mtx(0, 1.04, -6.075, 2.2, 0.012, 0.035));
+    bag.add(G.box, M.aluPlain, mtx(0, 0.843, -6.135, 2.1, 0.008, 0.04));
+    for (const s of [-1, 1]) {
+      bag.add(G.box, M.blackPlastic, mtx(s * 0.92, 0.73, -6.158, 0.32, 0.11, 0.012));
+      bag.add(G.box, lensAmber, mtx(s * 0.92, 0.73, -6.166, 0.28, 0.075, 0.01));
+    }
+    bumperFront = -6.16; plateY = 0.73; plateZ = -6.172;
   } else if (bl === 1) {
-    bag.add(G.box, M.chrome, mtx(0, 0.82, -6.04, 2.52, 0.42, 0.28));
-    for (let k = 0; k < 6; k++) addMarker(-1.0 + k * 0.4, 0.82, -6.19, MC.amber, { phase: k / 6, rim: 'z' });
-    bumperFront = -6.18; plateZ = bumperFront - 0.012;
+    const plan = (f, c) => [[-1.27, -5.93], [1.27, -5.93], [1.27, c], [1.2, f], [-1.2, f], [-1.27, c]];
+    addTmp(planSlab(plan(-6.2, -6.1), 0.9, 0.16, 0.025), M.chrome);
+    addTmp(planSlab(plan(-6.22, -6.12), 0.6, 0.16, 0.025), M.chrome);
+    bag.add(G.box, M.blackPlastic, mtx(0, 0.83, -6.06, 2.42, 0.16, 0.22));
+    addTmp(planDeck(plan(-6.17, -6.08).map(([x, z]) => [x * 0.97, z]), 1.062), M.chromeUroko);
+    [-1.05, -0.75, -0.45, 0.45, 0.75, 1.05].forEach((x, k) => addMarker(x, 0.83, -6.19, MC.amber, { phase: k / 6, rim: 'z' }));
+    bumperFront = -6.22; plateY = 0.83; plateZ = -6.235;
   } else if (bl === 2) {
     const b = { backZ: -5.92, frontZ: -6.24, hb: 1.31, hf: 1.13, chZ: -6.08, y0: 0.47, h: 0.55, slant: 0.1 };
-    const bg = bumperGeo(b);
-    bag.add(bg, M.chrome);
-    bg.dispose();
+    addTmp(bumperGeo(b), M.chrome);
     bag.add(G.box, M.chrome, mtx(0, 1.1, -6.0, 2.4, 0.18, 0.22));
+    const pl = [[-b.hb, b.backZ], [b.hb, b.backZ], [b.hb, b.chZ], [b.hf, b.frontZ], [-b.hf, b.frontZ], [-b.hb, b.chZ]];
+    addTmp(planDeck(pl.map(([x, z]) => [x * 0.96, z === b.frontZ ? z + 0.03 : z]), b.y0 + b.h + 0.037), M.chromeUroko);
+    addTmp(planSlab(pl.map(([x, z]) => [x * 0.94, z === b.frontZ ? z + 0.02 : z]), b.y0 - 0.1, 0.06, 0.012), M.blackPlastic);
     for (let k = 0; k < 6; k++) {
       addMarker(-1.0 + k * 0.4, 0.86, faceZ(b, 0.86) - 0.01, RAINBOW[k % 8], { phase: k / 6, rim: 'z' });
       addMarker(-1.0 + k * 0.4, 1.1, -6.12, MC.amber, { phase: k / 6 + 0.5, rim: 'z' });
     }
     const fz = faceZ(b, 0.6) - 0.01;
     for (const s of [-1, 1]) {
-      bag.add(G.cyl, fogMat, mtx(s * 0.62, 0.6, fz, 0.2, 0.02, 0.2, PI / 2));
-      bag.add(G.bezel, M.chrome, mtx(s * 0.62, 0.6, fz - 0.005, 0.22, 0.22, 0.3));
+      bag.add(G.lampCup, M.chrome, mtx(s * 0.62, 0.6, fz + 0.03));
+      bag.add(G.lens, fogMat, mtx(s * 0.62, 0.6, fz + 0.005, 0.2, 0.2, 0.02));
       lamps.push({ x: s * 0.62, y: 0.6, z: fz - 0.05, kind: 'fog' });
     }
     bumperFront = b.frontZ - 0.035;
@@ -384,11 +560,12 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   } else {
     // ロング舟形バンパー
     const b = { backZ: -5.95, frontZ: -6.98, hb: 1.36, hf: 0.92, chZ: -6.5, y0: 0.42, h: 0.62, slant: 0.3 };
-    const bg = bumperGeo(b);
-    bag.add(bg, M.chrome);
-    bg.dispose();
+    addTmp(bumperGeo(b), M.chrome);
     bag.add(G.box, M.chrome, mtx(0, 1.12, -6.2, 2.5, 0.16, 0.5));
-    for (const s of [-1, 1]) bag.add(G.plane, M.chromeUroko, mtx(s * 1.4, 0.73, -6.22, 0.5, 0.5, 1, 0, s * PI / 2));
+    for (const s of [-1, 1]) bag.add(uvPlaneTmp(0.5, 0.5), M.chromeUroko, mtx(s * 1.4, 0.73, -6.22, 1, 1, 1, 0, s * PI / 2));
+    const pl = [[-b.hb, b.backZ], [b.hb, b.backZ], [b.hb, b.chZ], [b.hf, b.frontZ], [-b.hf, b.frontZ], [-b.hb, b.chZ]];
+    addTmp(planDeck(pl.map(([x, z]) => [x * 0.96, z === b.frontZ ? z + 0.03 : z]), b.y0 + b.h + 0.037), M.chromeUroko);
+    addTmp(planSlab(pl.map(([x, z]) => [x * 0.94, z === b.frontZ ? z + 0.02 : z]), b.y0 - 0.1, 0.06, 0.012), M.blackPlastic);
     let k = 0;
     const xs = [-0.8, -0.55, -0.3, 0.3, 0.55, 0.8];
     for (const y of [0.9, 0.58]) {
@@ -400,9 +577,9 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
       }
     }
     for (const s of [-1, 1]) {
-      bag.add(G.cyl, fogMat, mtx(s * 0.85, 1.12, -6.455, 0.22, 0.02, 0.22, PI / 2));
-      bag.add(G.bezel, M.chrome, mtx(s * 0.85, 1.12, -6.46, 0.24, 0.24, 0.3));
-      lamps.push({ x: s * 0.85, y: 1.12, z: -6.5, kind: 'fog' });
+      bag.add(G.lampCup, M.chrome, mtx(s * 0.85, 1.12, -6.45));
+      bag.add(G.lens, fogMat, mtx(s * 0.85, 1.12, -6.475, 0.2, 0.2, 0.02));
+      lamps.push({ x: s * 0.85, y: 1.12, z: -6.55, kind: 'fog' });
     }
     bumperFront = b.frontZ - 0.035;
     plateY = 0.74; plateZ = faceZ(b, plateY) - 0.012;
@@ -410,21 +587,28 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   const plateTex = ownT(T.makePlateTexture(plate));
   const plateMat = ownM(new THREE.MeshStandardMaterial({ map: plateTex, roughness: 0.4, emissive: 0xffffff, emissiveMap: plateTex, emissiveIntensity: 0.15 }));
   bag.add(G.plane, plateMat, mtx(0, plateY, plateZ, 0.44, 0.22, 1, 0, PI));
-  bag.add(G.plane, plateMat, mtx(0, 0.92, boxR - 0.07, 0.44, 0.22, 1));
+  bag.add(G.plane, plateMat, mtx(0, 0.92, boxR - 0.044, 0.44, 0.22, 1));
 
-  // ---- バイザー ----
+  // ---- バイザー（窓の上に鋭く前へ出る多段の庇）----
   if (cfg.visor === 1) {
-    bag.add(G.box, M.chrome, mtx(0, 3.28, -6.12, 2.45, 0.05, 0.4, -0.25));
-    for (let k = 0; k < 6; k++) addMarker(-1.0 + k * 0.4, 3.22, -6.32, MC.amber, { phase: k / 6, rim: 'z' });
+    addTmp(tiltX(planSlab([[-1.25, -5.78], [1.25, -5.78], [1.22, -6.2], [1.06, -6.33], [-1.06, -6.33], [-1.22, -6.2]], 3.22, 0.05, 0.012), -0.07, 3.24, -5.78), M.chrome);
+    addTmp(tiltX(planSlab([[-1.2, -5.8], [1.2, -5.8], [1.15, -6.08], [1.0, -6.18], [-1.0, -6.18], [-1.15, -6.08]], 3.13, 0.045, 0.012), -0.07, 3.15, -5.8), M.chrome);
+    for (const s of [-1, 1]) bag.add(G.box, M.chrome, mtx(s * 1.17, 3.2, -5.98, 0.03, 0.14, 0.34));
+    for (let k = 0; k < 6; k++) addMarker(-1.0 + k * 0.4, 3.19, -6.35, MC.amber, { phase: k / 6, rim: 'z' });
   } else if (cfg.visor === 2) {
-    bag.add(G.box, M.chrome, mtx(0, 3.3, -6.22, 2.7, 0.07, 0.65, -0.3));
-    bag.add(G.box, M.chrome, mtx(0, 3.2, -6.52, 2.7, 0.2, 0.05, 0));
-    for (const s of [-1, 1]) bag.add(G.box, M.chrome, mtx(s * 1.35, 3.25, -6.2, 0.04, 0.28, 0.65));
-    for (let k = 0; k < 12; k++) addMarker(-1.21 + k * 0.22, k % 2 ? 3.14 : 3.26, -6.56, RAINBOW[k % 8], { phase: k / 12, rim: 'z' });
+    addTmp(tiltX(planSlab([[-1.3, -5.79], [1.3, -5.79], [1.33, -6.3], [1.12, -6.62], [-1.12, -6.62], [-1.33, -6.3]], 3.32, 0.05, 0.012), -0.06, 3.34, -5.79), M.chrome);
+    addTmp(tiltX(planSlab([[-1.27, -5.8], [1.27, -5.8], [1.29, -6.2], [1.1, -6.48], [-1.1, -6.48], [-1.29, -6.2]], 3.245, 0.045, 0.012), -0.06, 3.26, -5.8), M.chrome);
+    addTmp(planSlab([[-1.24, -5.82], [1.24, -5.82], [1.24, -6.12], [1.04, -6.4], [-1.04, -6.4], [-1.24, -6.12]], 3.1, 0.12, 0.015), M.chrome);
+    for (const s of [-1, 1]) bag.add(G.box, M.chrome, mtx(s * 1.26, 3.24, -6.0, 0.03, 0.3, 0.36));
+    let k = 0;
+    for (let i = 0; i < 8; i++, k++) addMarker(-0.91 + i * 0.26, 3.16, -6.43, RAINBOW[k % 8], { phase: k / 12, rim: 'z' });
+    for (const s of [-1, 1]) for (const u of [0.3, 0.7]) {
+      addMarker(s * (1.24 - 0.2 * u + 0.024), 3.16, -6.12 - 0.28 * u - 0.017, RAINBOW[k % 8], { phase: k / 12, rim: 'z' });
+      k++;
+    }
   }
 
   // ---- 鳥居（箱の前の門型フレーム）----
-  const tr = cfg.torii || 0;
   if (tr > 0) {
     const tz = -3.555;
     for (const s of [-1, 1]) bag.add(G.box, M.chrome, mtx(s * 1.08, 3.62, tz, 0.13, 0.9, 0.085));
@@ -451,7 +635,6 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   }
 
   // ---- 行灯 ----
-  const andonMats = [];
   if (cfg.andon > 0) {
     const big = cfg.andon === 2;
     const aw = big ? 2.2 : 1.45, ah = big ? 0.52 : 0.36, az = -5.55, ay = 3.42 + ah / 2 + 0.06;
@@ -503,45 +686,6 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
     }
   }
 
-  // ---- リア ----
-  const rl = cfg.rear || 0;
-  for (const s of [-1, 1]) {
-    if (rl === 0) {
-      bag.add(G.box, M.blackPlastic, mtx(s * 0.95, 0.78, boxR - 0.06, 0.5, 0.2, 0.06));
-      bag.add(G.plane, tailMat, mtx(s * 1.06, 0.78, boxR - 0.025, 0.2, 0.15, 1));
-      bag.add(G.plane, ownM(new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 0.25, 0.02) })), mtx(s * 0.86, 0.78, boxR - 0.025, 0.14, 0.15, 1));
-      lamps.push({ x: s * 1.06, y: 0.78, z: boxR + 0.05, kind: 'tail' });
-    } else {
-      for (let k = 0; k < 3; k++) {
-        bag.add(G.cyl, M.chrome, mtx(s * (0.55 + k * 0.25), 0.8, boxR - 0.04, 0.24, 0.04, 0.24, PI / 2));
-        bag.add(G.cyl, tailMat, mtx(s * (0.55 + k * 0.25), 0.8, boxR - 0.015, 0.19, 0.02, 0.19, PI / 2));
-        lamps.push({ x: s * (0.55 + k * 0.25), y: 0.8, z: boxR + 0.05, kind: 'tail' });
-      }
-    }
-    addMarker(s * (hw - 0.05), boxT - 0.12, boxR + 0.03, MC.red, { deco: false, base: true });
-    addMarker(s * 1.1, 1.06, boxR + 0.03, MC.amber, { deco: false, turn: s, rim: 'z' }); // リアウインカー
-  }
-  if (rl === 2) {
-    const rt = ownT(T.makeAndonTexture(name, 1));
-    const rm = ownM(new THREE.MeshBasicMaterial({ map: rt, color: new THREE.Color(1.5, 1.5, 1.5) }));
-    andonMats.push(rm);
-    bag.add(G.box, M.chrome, mtx(0, 1.04, boxR - 0.02, 1.3, 0.32, 0.08));
-    bag.add(G.plane, rm, mtx(0, 1.04, boxR + 0.025, 1.2, 0.26, 1));
-    for (let k = 0; k < 10; k++) {
-      addMarker(-1.1 + k * 0.245, boxT - 0.25, boxR + 0.03, RAINBOW[k % 8], { phase: k / 10, rim: 'z' });
-      addMarker(-1.1 + k * 0.245, 0.5, boxR - 0.05, MC.amber, { phase: k / 10 + 0.5, rim: 'z' });
-    }
-  }
-
-  // ---- 泥除け ----
-  const longFlap = cfg.mudflap > 0;
-  const flapMat = longFlap ? ownM(new THREE.MeshStandardMaterial({ map: ownT(T.makeMudflapTexture(name)), roughness: 0.8, side: THREE.DoubleSide })) : M.rubber;
-  for (const s of [-1, 1]) {
-    const fh = longFlap ? 1.08 : 0.55;
-    bag.add(G.plane, flapMat, mtx(s * 0.96, 1.15 - fh / 2, 4.86, 0.56, fh, 1));
-    if (!longFlap) bag.add(G.plane, flapMat, mtx(s * 0.96, 1.15 - fh / 2, 4.86, 0.56, fh, 1, 0, PI));
-  }
-
   // ---- 影 ----
   const shadow = new THREE.Mesh(G.plane, M.shadowBlob);
   shadow.rotation.x = -PI / 2;
@@ -550,36 +694,30 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   root.add(shadow);
 
   bag.build(body, owned.geos);
+  for (const g of tmpGeos) g.dispose();
 
-  // ---- 足まわり ----
+  // ---- 足まわり：断面から作ったタイヤと皿形ホイール（前輪は1本ずつ操舵、後ろ二軸は4本まとめて回す）----
   const wheels = [];
-  const hubMat = chromeOpt ? M.chrome : M.steelWheel;
-  const mkWheel = (x, z, steer, dual) => {
+  const rimMat = chromeOpt ? M.chrome : M.steelWheel;
+  const mkWheel = (x, z, steer, list) => {
     const pivot = new THREE.Group();
     pivot.position.set(x, 0.52, z);
     const spin = new THREE.Group();
     pivot.add(spin);
-    const tire = new THREE.Mesh(G.tire, M.rubber);
-    const hub = new THREE.Mesh(G.hub, hubMat);
-    spin.add(tire, hub);
-    const out = Math.sign(x);
-    if (chromeOpt && !dual) {
-      const cap = new THREE.Mesh(G.hubCap, M.chrome);
-      cap.position.x = out * 0.22;
-      cap.scale.x = out;
-      spin.add(cap);
+    const wb = new MergeBag();
+    for (const [wx, o, innerDual, cap] of list) {
+      const m = mtx(wx, 0, 0);
+      wb.add(G.tire2, M.rubber, m);
+      wb.add(G.rimFace[o], rimMat, m);
+      if (!innerDual) { wb.add(G.rimBolts[o], M.chrome, m); wb.add(G.rimHoles[o], M.blackPlastic, m); }
+      if (cap) wb.add(G.hubCap2[o], M.chrome, m);
     }
-    for (let k = 0; k < 8; k++) {
-      const nut = new THREE.Mesh(G.wheelNut, M.chrome);
-      const a = (k / 8) * PI * 2;
-      nut.position.set(out * 0.17, Math.cos(a) * 0.2, Math.sin(a) * 0.2);
-      spin.add(nut);
-    }
+    wb.build(spin, owned.geos);
     root.add(pivot);
     wheels.push({ pivot, spin, steer });
   };
-  for (const [z, st] of [[-4.6, 1], [-2.9, 0.62]]) for (const s of [-1, 1]) mkWheel(s * 1.05, z, st, false);
-  for (const z of [2.9, 4.2]) for (const s of [-1, 1]) { mkWheel(s * 1.08, z, 0, true); mkWheel(s * 0.78, z, 0, false); }
+  for (const [z, st] of [[-4.6, 1], [-2.9, 0.62]]) for (const s of [-1, 1]) mkWheel(s * 1.05, z, st, [[0, s, false, chromeOpt]]);
+  for (const z of [2.9, 4.2]) mkWheel(0, z, 0, [-1, 1].flatMap((s) => [[s * 1.08, s, false, chromeOpt], [s * 0.78, s, true, false]]));
 
   // ---- マーカー（インスタンス）----
   const im = new THREE.InstancedMesh(G.marker, M.marker, markers.length);
@@ -706,7 +844,7 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   if (spot) {
     for (const s of [-1, 1]) {
       const L = new THREE.SpotLight(0xfff1dc, 0, 140, 0.42, 0.55, 1.4);
-      L.position.set(s * 0.95, 1.4, -6.1);
+      L.position.set(s * 0.975, 1.43, -6.15);
       L.target.position.set(s * 1.2, -0.6, -40);
       root.add(L, L.target);
       lights.push(L);
@@ -782,8 +920,8 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
         else if (!deco) k = 0.04;
         else if (chase) {
           const w = 0.5 + 0.5 * Math.sin(t * 7 - mk.phase * 12);
-          k = 1.2 + 4.5 * w * w * w;
-        } else k = 3.6;
+          k = 0.9 + 3.3 * w * w * w;
+        } else k = 2.6;
         const r = mk.col[0] * k, g = mk.col[1] * k, b = mk.col[2] * k;
         im.setColorAt(i, col.setRGB(r, g, b));
         if (haloOf[i] >= 0) setGlow(haloOf[i], r, g, b, hk);
