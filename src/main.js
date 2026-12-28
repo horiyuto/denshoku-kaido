@@ -114,7 +114,7 @@ class Game {
     this.endDrive();
     this.mode = 'menu';
     this.garage.setMode('showcase');
-    this.garage.show(this.saved ? this.saved.config : { ...DEFAULT_CONFIG, andon: 2, markers: 3, bumper: 3, visor: 2, boxArt: 1, chrome: 1, rear: 2, mudflap: 1, interior: 1, sideBumper: 2, torii: 2, stack: 2 }, this.saved ? this.saved.name : '北斗丸');
+    this.garage.show(this.saved ? this.saved.config : { ...DEFAULT_CONFIG, andon: 2, markers: 3, bumper: 3, visor: 2, boxArt: 1, chrome: 1, rear: 2, mudflap: 1, interior: 1, sideBumper: 2, torii: 2, stack: 2, paint: 6 }, this.saved ? this.saved.name : '北斗丸');
     const sv = this.saved;
     this.menus.title({
       hasSave: !!sv,
