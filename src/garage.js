@@ -196,8 +196,8 @@ export class Garage {
     this.truck.group.rotation.y = YAW;
     // Headliner so the interior try-on does not see through the cab roof (garage truck only).
     const roof = new THREE.Mesh(this.assets.geo.plane, this.assets.mat.interior);
-    roof.position.set(0, 3.3, -4.78);
-    roof.scale.set(2.45, 2.3, 1);
+    roof.position.set(0, 3.27, -4.68);
+    roof.scale.set(2.25, 2.0, 1);
     roof.rotation.x = Math.PI / 2;
     this.truck.body.add(roof);
     this.scene.add(this.truck.group);
