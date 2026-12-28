@@ -11,6 +11,35 @@ const UP = new THREE.Vector3(0, 1, 0);
 const HOME_TARGET = new THREE.Vector3(0, 2, 0);
 const HOME_POS = new THREE.Vector3(14, 4.5, -14);
 
+// 濡れた床の映り込み。標準の Reflector はオーバーレイ合成のため、明るい部分（スポットに照らされた荷箱や灯体）が
+// 1 を超えるとかえって増幅され、足元が白く飛ぶ。暗部はそのまま、明るい部分だけ色相を保って頭打ちにする。
+const WET_FLOOR_SHADER = {
+  name: 'WetFloorShader',
+  uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null }, uKnee: { value: 0.6 }, uLimit: { value: 1.8 } },
+  vertexShader: Reflector.ReflectorShader.vertexShader,
+  fragmentShader: /* glsl */`
+    uniform vec3 color;
+    uniform sampler2D tDiffuse;
+    uniform float uKnee;
+    uniform float uLimit;
+    varying vec4 vUv;
+    #include <logdepthbuf_pars_fragment>
+    float blendOverlay(float base, float blend) { return base < 0.5 ? 2.0 * base * blend : 1.0 - 2.0 * (1.0 - base) * (1.0 - blend); }
+    void main() {
+      #include <logdepthbuf_fragment>
+      vec3 base = texture2DProj(tDiffuse, vUv).rgb;
+      vec3 o = vec3(blendOverlay(base.r, color.r), blendOverlay(base.g, color.g), blendOverlay(base.b, color.b));
+      float m = max(max(o.r, o.g), o.b);
+      if (m > uKnee) {
+        float x = m - uKnee;
+        o *= (uKnee + x / (1.0 + x / (uLimit - uKnee))) / m;
+      }
+      gl_FragColor = vec4(o, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+};
+
 // 夜のドライブイン（ガレージ・タイトル背景）
 export class Garage {
   constructor(gfx, assets) {
@@ -18,6 +47,8 @@ export class Garage {
     const M = assets.mat, G = assets.geo;
     const scene = (this.scene = new THREE.Scene());
     scene.userData.exposure = 1.5;
+    // 灯体だけがにじむよう、走行シーンより高いしきい値で狭く・弱く
+    scene.userData.bloom = { strength: 0.32, radius: 0.18, threshold: 1.5 };
     scene.fog = new THREE.FogExp2(0x05070c, 0.012);
     this.sky = makeSky(driveLighting('night', false));
     scene.add(this.sky);
@@ -28,13 +59,13 @@ export class Garage {
 
     // 濡れたアスファルト（映り込み）
     const w = Math.round(gfx.w * 0.5), h = Math.round(gfx.h * 0.5);
-    this.mirror = new Reflector(new THREE.PlaneGeometry(220, 220), { textureWidth: w, textureHeight: h, color: 0x6a6a6a, clipBias: 0.003 });
+    this.mirror = new Reflector(new THREE.PlaneGeometry(220, 220), { textureWidth: w, textureHeight: h, color: 0x6a6a6a, clipBias: 0.003, shader: WET_FLOOR_SHADER });
     this.mirror.rotation.x = -Math.PI / 2;
     scene.add(this.mirror);
     const gt = assets.tex.ground.clone();
     gt.repeat.set(40, 40); gt.needsUpdate = true;
     this.ownTex = [gt];
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x232326, map: gt, roughness: 0.75, transparent: true, opacity: 0.8 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(220, 220), new THREE.MeshStandardMaterial({ color: 0x232326, map: gt, roughness: 0.75, transparent: true, opacity: 0.74 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = 0.01;
     scene.add(floor);
@@ -192,7 +223,7 @@ export class Garage {
 
   _build(cfg, name) {
     if (this.truck) this.truck.dispose();
-    this.truck = buildDecoTruck(cfg, this.assets, { name });
+    this.truck = buildDecoTruck(cfg, this.assets, { name, showroom: true });
     this.truck.group.rotation.y = YAW;
     // Headliner so the interior try-on does not see through the cab roof (garage truck only).
     const roof = new THREE.Mesh(this.assets.geo.plane, this.assets.mat.interior);
@@ -226,8 +257,8 @@ export class Garage {
     const g = this.gfx;
     this.mirror.visible = g.quality > 0;
     // 低画質では鏡面の床を省くため、濡れた床への電飾の映り込みを筋で描く
-    setLightStreaks(this.assets, g.quality > 0 ? 0 : 0.8);
-    setGlowQuality(this.assets, g.quality);
+    setLightStreaks(this.assets, g.quality > 0 ? 0 : 0.55);
+    setGlowQuality(this.assets, g.quality, 0.6);
     if (this.camera.aspect !== g.w / g.h) { this.camera.aspect = g.w / g.h; this.camera.updateProjectionMatrix(); }
     g.render(this.scene, this.camera);
   }

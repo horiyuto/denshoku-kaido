@@ -100,9 +100,10 @@ export function setLightStreaks(assets, k) {
 }
 
 // ブルーム（中・高画質）があるときは、点スプライトのにじみを控えめにする
-export function setGlowQuality(assets, quality) {
+// gain はシーンごとの見せ方（ガレージは灯体のまわりを白く飛ばさないよう控えめにする）
+export function setGlowQuality(assets, quality, gain = 1) {
   sharedTruckGeo(assets);
-  assets.mat.halo.uniforms.uGain.value = quality > 0 ? 0.5 : 1;
+  assets.mat.halo.uniforms.uGain.value = (quality > 0 ? 0.5 : 1) * gain;
 }
 
 // 舟形バンパー：上から見ると前の角を落とし、下側を後ろへ絞る
@@ -157,11 +158,12 @@ export function sharedTruckGeo(assets) {
   if (!G.cabUpper) {
     truckPartsGeo(G);
     assets.mat.wellLiner = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, roughness: 0.95, side: THREE.DoubleSide });
+    assets.mat.contactShadow = new THREE.MeshBasicMaterial({ color: 0x000000, map: assets.tex.glow, transparent: true, opacity: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
   }
 }
 
 // ----- デコトラ本体 -----
-export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, plate = '18-08' } = {}) {
+export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, plate = '18-08', showroom = false } = {}) {
   sharedTruckGeo(assets);
   const M = assets.mat, G = assets.geo;
   const owned = { geos: [], mats: [], texs: [] };
@@ -692,6 +694,19 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   shadow.position.set(0, 0.03, 0);
   shadow.scale.set(3.6, 14.5, 1);
   root.add(shadow);
+  // タイヤの接地影：路面に締まった影を落として車体を地面に据える（車体の揺れには付いていかない）
+  const contact = new MergeBag();
+  for (const s of [-1, 1]) {
+    for (const z of [-4.6, -2.9]) {
+      contact.add(G.plane, M.shadowBlob, mtx(s * 1.03, 0.034, z, 0.95, 1.5, 1, -PI / 2));
+      contact.add(G.plane, M.contactShadow, mtx(s * 1.05, 0.036, z, 0.42, 0.62, 1, -PI / 2));
+    }
+    for (const z of [2.9, 4.2]) {
+      contact.add(G.plane, M.shadowBlob, mtx(s * 0.93, 0.034, z, 1.25, 1.55, 1, -PI / 2));
+      contact.add(G.plane, M.contactShadow, mtx(s * 0.93, 0.036, z, 0.72, 0.62, 1, -PI / 2));
+    }
+  }
+  contact.build(root, owned.geos);
 
   bag.build(body, owned.geos);
   for (const g of tmpGeos) g.dispose();
@@ -810,13 +825,17 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
   let glowL = null;
   const decoCount = markers.filter((m) => m.deco).length;
   const glowMats = [];
+  // ガレージの濡れた床では映り込みと重なって足元が白く飛ぶので、路面の照り返しを控えめにする
+  const groundK = showroom ? 0.5 : 1;
+  // 明るいガレージでは行灯の地が白く飛んで屋号が薄れるので、点灯したまま少しだけ抑える
+  const andonK = showroom ? 1.25 : 1.7;
   if (decoCount > 10) {
     let r = 0, g = 0, b = 0;
     for (const m of markers) if (m.deco) { r += m.col[0]; g += m.col[1]; b += m.col[2]; }
     const avg = new THREE.Color(r / decoCount, g / decoCount, b / decoCount);
     const strength = Math.min(1.0, decoCount / 80);
     for (const s of [-1, 1]) {
-      const gm = ownM(new THREE.MeshBasicMaterial({ map: assets.tex.glow, color: avg.clone().multiplyScalar(0.55 * strength), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
+      const gm = ownM(new THREE.MeshBasicMaterial({ map: assets.tex.glow, color: avg.clone().multiplyScalar(0.55 * strength * groundK), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
       gm.userData.base = gm.color.clone();
       glowMats.push(gm);
       const gp = new THREE.Mesh(G.plane, gm);
@@ -827,7 +846,7 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
       glowL = gp;
     }
     if (bl >= 2) {
-      const gm = ownM(new THREE.MeshBasicMaterial({ map: assets.tex.glow, color: avg.clone().multiplyScalar(0.5 * strength), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
+      const gm = ownM(new THREE.MeshBasicMaterial({ map: assets.tex.glow, color: avg.clone().multiplyScalar(0.5 * strength * groundK), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
       gm.userData.base = gm.color.clone();
       glowMats.push(gm);
       const gp = new THREE.Mesh(G.plane, gm);
@@ -851,7 +870,7 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
     }
   } else {
     // 他車からの見た目用：路面のヘッドライト照射の擬似表現
-    const pm = ownM(new THREE.MeshBasicMaterial({ map: assets.tex.pool, color: new THREE.Color(0.55, 0.52, 0.45), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
+    const pm = ownM(new THREE.MeshBasicMaterial({ map: assets.tex.pool, color: new THREE.Color(0.55, 0.52, 0.45).multiplyScalar(showroom ? 0.3 : 1), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -4 }));
     headPool = new THREE.Mesh(G.plane, pm);
     headPool.rotation.x = -PI / 2;
     headPool.position.set(0, 0.05, bumperFront - 14);
@@ -881,7 +900,7 @@ export function buildDecoTruck(cfg, assets, { name = '北斗丸', spot = false, 
       tailMat.color.setRGB(tl * 1.0, tl * 0.04, tl * 0.02);
       for (const L of lights) L.intensity = lightsOn ? (st.highBeam ? 1300 : 750) : 0;
       if (headPool) headPool.material.opacity = lightsOn ? 1 : 0;
-      for (const am of andonMats) am.color.setScalar(deco ? 1.7 : 0.18);
+      for (const am of andonMats) am.color.setScalar(deco ? andonK : 0.18);
       for (const gm of glowMats) gm.color.copy(gm.userData.base).multiplyScalar(deco ? 1 : 0);
       // 昼は電飾のにじみを控えめにする。灯火の状態が変わったときだけバッファを更新する
       const hk = lightsOn ? 0.2 : 0.025;
