@@ -15,59 +15,60 @@ export const PAINTS = [
   { name: '群青', color: 0x0f2a66, metal: 0.4 },
   { name: '金', color: 0xb08a2c, metal: 0.85 },
   { name: 'パールピンク', color: 0xe2b4c4, metal: 0.3 },
+  { name: '葡萄', color: 0x1c0714, metal: 0.45 },
 ];
 
 export const PARTS = [
   {
     key: 'bumper', name: 'バンパー', options: [
       { name: '純正バンパー', price: 0, deco: 0 },
-      { name: 'ステンレス角バンパー', price: 120000, deco: 10, desc: '鏡面仕上げ。マーカー6灯' },
-      { name: '大型鏡面バンパー', price: 280000, deco: 22, desc: '2段マーカー12灯とフォグランプ' },
-      { name: 'ロングバンパー', price: 520000, deco: 38, desc: '前へ突き出す大迫力。マーカー20灯' },
+      { name: 'ステンレス角バンパー', price: 120000, deco: 10, desc: '低い鏡面の角型。段と小さな袖、マーカー6灯' },
+      { name: '大型角バンパー', price: 280000, deco: 22, desc: '袖を立ち上げた厚い角型。額・埋め込み角灯・弾丸ランプ' },
+      { name: 'ロングバンパー', price: 520000, deco: 38, desc: '前へ突き出す角型。角の縦長灯と流れる琥珀灯' },
     ],
   },
   {
     key: 'sideBumper', name: 'サイドバンパー', options: [
       { name: '純正サイドガード', price: 0, deco: 0 },
-      { name: 'ステンレスサイドバンパー', price: 160000, deco: 12, desc: '鏡面パネルにマーカー8灯' },
-      { name: '二段ウロコサイドバンパー', price: 300000, deco: 22, desc: 'ウロコ張り。七色マーカー2段' },
+      { name: 'ステンレスサイドバンパー', price: 160000, deco: 12, desc: '低い鏡面板に横長の発光窓と桃色のアーチ' },
+      { name: '二段ウロコサイドバンパー', price: 300000, deco: 22, desc: 'ウロコ張りの背高。発光窓と七色2段' },
     ],
   },
   {
     key: 'visor', name: 'サンバイザー', options: [
       { name: 'なし', price: 0, deco: 0 },
-      { name: 'ステンレスバイザー', price: 60000, deco: 6, desc: 'マーカー6灯' },
-      { name: '舟型バイザー', price: 150000, deco: 15, desc: '大型。マーカー12灯' },
+      { name: 'ステンレス平バイザー', price: 60000, deco: 6, desc: '窓の上へ飛び出す平らな庇。マーカー6灯' },
+      { name: '二段平バイザー', price: 150000, deco: 15, desc: '角形ラッパ灯8連と灯列12灯' },
     ],
   },
   {
     key: 'andon', name: '行灯', options: [
       { name: 'なし', price: 0, deco: 0 },
       { name: '小型行灯', price: 80000, deco: 8, desc: '屋根に屋号を灯す' },
-      { name: '大型行灯', price: 200000, deco: 18, desc: '縁取りランプ付きの大型行灯' },
+      { name: '大型シートキャリア', price: 200000, deco: 18, desc: '角灯6段を前と左右へ回し、屋号の行灯とトラス枠' },
     ],
   },
   {
     key: 'torii', name: '鳥居', options: [
       { name: 'なし', price: 0, deco: 0 },
-      { name: 'ステンレス鳥居', price: 150000, deco: 12, desc: '箱の前にそびえる鏡面の門' },
-      { name: '電飾鳥居', price: 320000, deco: 24, desc: '笠木と柱をマーカーで縁取り' },
+      { name: 'ステンレス鳥居', price: 150000, deco: 12, desc: '箱の前端に立つ鏡面の門' },
+      { name: '電飾鳥居', price: 320000, deco: 24, desc: '緑白の縦行灯と笠木の灯列' },
     ],
   },
   {
     key: 'markers', name: 'マーカーランプ', options: [
       { name: 'なし', price: 0, deco: 0 },
       { name: 'アンバー一列', price: 50000, deco: 8, desc: '箱の下に琥珀色の列' },
-      { name: '七色二列', price: 140000, deco: 18, desc: '色とりどりの二段マーカー' },
-      { name: '流れるマーカー', price: 300000, deco: 30, desc: '光が前から後ろへ流れる' },
+      { name: '七色二列', price: 140000, deco: 18, desc: '七色を色の帯でそろえ、顔のグリルも灯る' },
+      { name: '流れるマーカー', price: 300000, deco: 30, desc: '光が流れ、箱の縁を緑白で縁取る' },
     ],
   },
   {
     key: 'boxArt', name: '箱絵', options: [
       { name: 'アルミ無地', price: 0, deco: 0 },
-      { name: '富士と大波', price: 250000, deco: 25 },
-      { name: '夜桜吹雪', price: 320000, deco: 30 },
-      { name: '紅蓮の炎', price: 380000, deco: 32 },
+      { name: '富士と大波', price: 250000, deco: 25, desc: '手描き風の大絵。左右と後ろで構図が違う' },
+      { name: '夜桜吹雪', price: 320000, deco: 30, desc: '手描き風の大絵。左右と後ろで構図が違う' },
+      { name: '紅蓮の炎', price: 380000, deco: 32, desc: '手描き風の大絵。左右と後ろで構図が違う' },
       { name: '鏡面ステンレス', price: 600000, deco: 45, desc: '箱全体が鏡になる' },
     ],
   },
@@ -100,8 +101,8 @@ export const PARTS = [
   {
     key: 'rear', name: 'リア', options: [
       { name: '純正テール', price: 0, deco: 0 },
-      { name: '丸テール6連', price: 60000, deco: 6 },
-      { name: 'リア電飾フル', price: 160000, deco: 15, desc: '後部行灯とマーカー列' },
+      { name: '丸テール8連', price: 60000, deco: 6, desc: '横一線に並ぶ丸テール' },
+      { name: 'リア電飾フル', price: 160000, deco: 15, desc: '後部行灯・灯列と鏡面の角枠' },
     ],
   },
   {
@@ -112,7 +113,7 @@ export const PARTS = [
   },
   {
     key: 'paint', name: 'キャブ塗装', options: PAINTS.map((p, i) => ({
-      name: p.name, price: i === 0 ? 0 : i === 4 ? 200000 : 100000, deco: i === 0 ? 0 : i === 4 ? 10 : 5,
+      name: p.name, price: i === 0 ? 0 : i === 4 ? 200000 : i === 6 ? 150000 : 100000, deco: i === 0 ? 0 : i === 4 ? 10 : i === 6 ? 8 : 5,
     })),
   },
 ];

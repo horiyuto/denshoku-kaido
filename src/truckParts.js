@@ -155,6 +155,27 @@ export function uvPlane(w, h) {
   for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w) / UROKO_TILE, (uv.getY(i) * h) / UROKO_TILE);
   return g;
 }
+// 灯具の区画が cell m ごとに1つ並ぶ板（w x h、+z 向き）
+export function cellPlane(w, h, cell) {
+  const g = new THREE.PlaneGeometry(w, h);
+  const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, Math.round(w / cell) * uv.getX(i), Math.round(h / cell) * uv.getY(i));
+  return g;
+}
+// 平面形の UV を (x - ox) / su, (y - oy) / sv にそろえる
+function planUV(g, su, sv, ox = 0, oy = 0) {
+  const p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) - ox) / su, (p.getY(i) - oy) / sv);
+  return g;
+}
+// 細長い六角形（横長の発光窓）
+export function hexWindow(L, h) {
+  const a = L / 2, b = h / 2;
+  return new THREE.ShapeGeometry(new THREE.Shape([[-a, 0], [-a + b, -b], [a - b, -b], [a, 0], [a - b, b], [-a + b, b]].map(([x, y]) => new THREE.Vector2(x, y))));
+}
+// 逆台形のグリル（上が広く下が狭い）。y で半幅を返す
+export const GRILLE = { y0: 1.3, y1: 1.98, b: 0.58, t: 1.02 };
+export const grilleHW = (y) => GRILLE.b + ((GRILLE.t - GRILLE.b) * (y - GRILLE.y0)) / (GRILLE.y1 - GRILLE.y0);
 export function roundRect(w, h, r) {
   const sh = new THREE.Shape(), x0 = -w / 2, y0 = -h / 2;
   sh.moveTo(x0 + r, y0);
@@ -278,19 +299,44 @@ export function truckPartsGeo(G) {
   // 第二前軸と後二軸のフェンダー
   G.fender2 = softNormals(extrudeX(arcBand(-2.9, 0.52, 0.6, 0.645, 18, 162), 0.44, 0.015, 1, 14), 0.8);
   G.fenderRear = softNormals(extrudeX(tandemFender(2.9, 4.2, 0.6, 0.645, 0.52), 0.66, 0.015, 1, 10), 0.8);
-  // グリル枠・ライトの台座・テールの台
-  const gf = roundRect(1.34, 0.66, 0.07);
-  gf.holes.push(roundRectPath(1.2, 0.54, 0.035));
-  G.grilleFrame = softNormals(extrudeZ(gf, 0.09, 0.015, 2), 0.8);
-  G.lampBase = softNormals(extrudeZ(roundRect(0.54, 0.29, 0.07), 0.08, 0.02, 2), 0.8);
+  // ウインカーの台・テールの台
   G.turnBase = softNormals(extrudeZ(roundRect(0.4, 0.15, 0.05), 0.05, 0.012, 2), 0.8);
   G.tailUnit = softNormals(extrudeZ(roundRect(0.64, 0.22, 0.06), 0.12, 0.02, 2), 0.8);
-  G.tailPlate = softNormals(extrudeZ(roundRect(0.88, 0.3, 0.1), 0.08, 0.02, 2), 0.8);
   // 灯体のカップ（-z へ突き出す。縁が光を拾う）
   G.lampCup = lathe([[0.12, 0], [0.119, 0.04], [0.113, 0.06], [0.1, 0.066], [0.093, 0.055], [0.089, 0]], 20).rotateX(-PI / 2);
   // 燃料タンク
   G.fuelTank = new RoundedBoxGeometry(0.5, 0.56, 1.3, 3, 0.1);
   G.mirrorHead = new RoundedBoxGeometry(0.26, 0.5, 0.08, 2, 0.03);
+  G.mirrorHead2 = new RoundedBoxGeometry(0.32, 0.58, 0.09, 2, 0.03);
+
+  // ---- 顔：逆台形の彫りの深いグリル枠、奥の面、V形の中央飾り、角目の灯体 ----
+  const slant = (GRILLE.t - GRILLE.b) / (GRILLE.y1 - GRILLE.y0), inset = 0.07 * Math.hypot(1, slant);
+  const trap = (y0, y1, d) => [[-(grilleHW(y0) - d), y0], [grilleHW(y0) - d, y0], [grilleHW(y1) - d, y1], [-(grilleHW(y1) - d), y1]];
+  const gOuter = new THREE.Shape(trap(GRILLE.y0, GRILLE.y1, 0).map(([x, y]) => new THREE.Vector2(x, y)));
+  const inner = trap(GRILLE.y0 + 0.07, GRILLE.y1 - 0.07, inset);
+  gOuter.holes.push(new THREE.Path(inner.map(([x, y]) => new THREE.Vector2(x, y))));
+  G.trapFrame = softNormals(extrudeZ(gOuter, 0.16, 0.025, 2, 1), 0.8);
+  G.trapInner = planUV(new THREE.ShapeGeometry(new THREE.Shape(inner.map(([x, y]) => new THREE.Vector2(x, y)))).rotateY(PI), -0.085, 0.085, 0, GRILLE.y0);
+  const vO = [[-0.7, 1.75], [0.7, 1.75], [0, 1.33]], vI = [[-0.5, 1.69], [0.5, 1.69], [0, 1.43]];
+  const vShape = new THREE.Shape(vO.map(([x, y]) => new THREE.Vector2(x, y)));
+  vShape.holes.push(new THREE.Path(vI.map(([x, y]) => new THREE.Vector2(x, y))));
+  G.vFrame = softNormals(extrudeZ(vShape, 0.06, 0.012, 1, 1), 0.8);
+  G.vInner = planUV(new THREE.ShapeGeometry(new THREE.Shape(vI.map(([x, y]) => new THREE.Vector2(x, y)))).rotateY(PI), -1.0, 0.26, 0.5, 1.43);
+  G.headBox = softNormals(extrudeZ(roundRect(0.5, 0.25, 0.035), 0.1, 0.018, 2), 0.8);
+  // 角形のラッパ灯（-z に口が開く）と弾丸形ランプ（前にレンズ、後ろへすぼむ）
+  G.trumpet = new THREE.CylinderGeometry(0.09, 0.04, 0.24, 4, 1).rotateY(PI / 4).rotateX(-PI / 2);
+  G.bullet = lathe([[0, 0], [0.055, 0.005], [0.075, 0.04], [0.08, 0.11], [0.07, 0.19], [0.04, 0.25], [0, 0.27]], 12).rotateX(PI / 2);
+  // 角形のマーカーとそのメッキ枠（+z 向き）
+  G.markerSq = new RoundedBoxGeometry(0.115, 0.115, 0.115, 1, 0.03);
+  const bz = roundRect(0.16, 0.16, 0.03);
+  bz.holes.push(roundRectPath(0.118, 0.118, 0.02));
+  G.markerBezel = extrudeZ(bz, 0.03, 0.006, 1, 2);
+  // 桃色に光るアーチ（タイヤに沿う弧。角度は後ろ 0° から上 90°、前 180°）
+  const arc = (R, a0, a1) => new THREE.TorusGeometry(R, 0.036, 5, 16, (a1 - a0) * D).rotateZ(a0 * D).rotateY(-PI / 2);
+  G.archGlowFront = arc(0.71, 22, 158);
+  G.archGlowMid = arc(0.675, 20, 160);
+  G.archGlowA = arc(0.675, 90, 160);
+  G.archGlowB = arc(0.675, 20, 90);
 
   // ---- 足まわり：断面を回したタイヤとホイール（+x 向きを作り、-x 側は反転を使う）----
   const tread = [[0.34, -0.135], [0.4, -0.15], [0.47, -0.156], [0.505, -0.146], [0.52, -0.118], [0.523, -0.07],
@@ -332,9 +378,9 @@ function clean(g) {
   return g;
 }
 
-// 側面バンパー：上下を折り返した舟形の断面を前後に伸ばし、両端をすぼめる
+// 側面バンパー：地面に近い高さで前後へ続く鏡面板。上下を折り返した断面を前後に伸ばし、両端をすぼめる
 export function sideBumperGeo(s, tall, len) {
-  const xi = 1.14, xo = 1.3, y0 = tall ? 0.48 : 0.55, y1 = tall ? 1.1 : 1.05;
+  const xi = 1.14, xo = 1.3, y0 = tall ? 0.34 : 0.38, y1 = tall ? 1.1 : 0.98;
   const pts = [[xi, y0 + 0.02], [xo - 0.05, y0], [xo, y0 + 0.07], [xo, y1 - 0.07], [xo - 0.05, y1], [xi, y1 - 0.02]];
   const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(s * x, y)));
   const g = extrudeZ(sh, len, 0.02, 2, 1);

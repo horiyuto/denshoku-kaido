@@ -302,6 +302,85 @@ export function makeAndonTexture(text, style = 0) {
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
 
+// 灯具を敷き詰めた面の1区画（繰り返し）。map は消灯時のメッキ枠とレンズ、emissive は点灯時の光。
+// kind 'square': 角灯（シートキャリア・バイザー）、'round': 丸灯（グリル）
+function rrect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+export function makeLampCellTextures(kind = 'square') {
+  const S = 64;
+  const [c, g] = makeCanvas(S, S);
+  const [ce, ge] = makeCanvas(S, S);
+  g.fillStyle = '#0c0c10'; g.fillRect(0, 0, S, S);
+  ge.fillStyle = '#000'; ge.fillRect(0, 0, S, S);
+  const bez = g.createLinearGradient(0, 0, S, S);
+  bez.addColorStop(0, '#f6f6f6'); bez.addColorStop(0.45, '#6a6e74'); bez.addColorStop(0.55, '#9a9ea4'); bez.addColorStop(1, '#e8eaec');
+  const lens = g.createLinearGradient(0, 10, 0, S - 10);
+  lens.addColorStop(0, '#d8d4e4'); lens.addColorStop(0.5, '#8c88a0'); lens.addColorStop(1, '#b8b4c8');
+  const glow = ge.createRadialGradient(S / 2, S / 2, 2, S / 2, S / 2, S * 0.36);
+  glow.addColorStop(0, '#ffffff'); glow.addColorStop(0.55, '#e8e8e8'); glow.addColorStop(1, '#5a5a5a');
+  if (kind === 'round') {
+    g.fillStyle = bez; g.beginPath(); g.arc(S / 2, S / 2, S * 0.42, 0, Math.PI * 2); g.fill();
+    g.fillStyle = lens; g.beginPath(); g.arc(S / 2, S / 2, S * 0.32, 0, Math.PI * 2); g.fill();
+    ge.fillStyle = glow; ge.beginPath(); ge.arc(S / 2, S / 2, S * 0.32, 0, Math.PI * 2); ge.fill();
+  } else {
+    g.fillStyle = bez; rrect(g, 3, 3, S - 6, S - 6, 6); g.fill();
+    g.fillStyle = lens; rrect(g, 9, 9, S - 18, S - 18, 4); g.fill();
+    ge.fillStyle = glow; rrect(ge, 9, 9, S - 18, S - 18, 4); ge.fill();
+  }
+  // レンズのカット（細い縦横の筋）
+  g.globalAlpha = 0.25; g.strokeStyle = '#ffffff'; g.lineWidth = 1;
+  for (let k = 14; k < S - 12; k += 7) { g.beginPath(); g.moveTo(k, 12); g.lineTo(k, S - 12); g.stroke(); }
+  g.globalAlpha = 1;
+  return { map: toTex(c), emissive: toTex(ce) };
+}
+
+// 七色の灯を並べた逆三角の飾り（V形の中央飾り）。横に七色の帯、縦に丸灯の粒。
+export function makeRainbowLampTextures() {
+  const Wd = 256, Ht = 64;
+  const [c, g] = makeCanvas(Wd, Ht);
+  const [ce, ge] = makeCanvas(Wd, Ht);
+  const cols = ['#ff2020', '#ff7a10', '#ffd020', '#30e050', '#20d0ff', '#3050ff', '#ff40a0'];
+  g.fillStyle = '#101014'; g.fillRect(0, 0, Wd, Ht);
+  ge.fillStyle = '#000'; ge.fillRect(0, 0, Wd, Ht);
+  const n = 28, cw = Wd / n;
+  for (let i = 0; i < n; i++) {
+    const col = cols[Math.floor((i / n) * 7)];
+    for (let j = 0; j < 4; j++) {
+      const x = (i + 0.5) * cw, y = (j + 0.5) * (Ht / 4), rr = cw * 0.38;
+      g.fillStyle = '#c8c8cc'; g.beginPath(); g.arc(x, y, rr + 1.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = col; g.globalAlpha = 0.55; g.beginPath(); g.arc(x, y, rr, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+      const e = ge.createRadialGradient(x, y, 0, x, y, rr);
+      e.addColorStop(0, '#ffffff'); e.addColorStop(0.35, col); e.addColorStop(1, '#000000');
+      ge.fillStyle = e; ge.beginPath(); ge.arc(x, y, rr, 0, Math.PI * 2); ge.fill();
+    }
+  }
+  const wrap = { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
+  return { map: toTex(c, wrap), emissive: toTex(ce, wrap) };
+}
+
+// 箱の前端に立てる縦行灯（緑白の地に屋号の縦書き）
+export function makeTateAndonTexture(text) {
+  const Wd = 128, Ht = 512;
+  const [c, g] = makeCanvas(Wd, Ht);
+  const grd = g.createLinearGradient(0, 0, Wd, 0);
+  grd.addColorStop(0, '#c8f8dc'); grd.addColorStop(0.5, '#ffffff'); grd.addColorStop(1, '#c8f8dc');
+  g.fillStyle = grd; g.fillRect(0, 0, Wd, Ht);
+  g.strokeStyle = '#0c5a36'; g.lineWidth = 8; g.strokeRect(6, 6, Wd - 12, Ht - 12);
+  g.strokeStyle = '#b89030'; g.lineWidth = 3; g.strokeRect(16, 16, Wd - 32, Ht - 32);
+  const chars = [...text].slice(0, 4);
+  const fs = Math.min(100, 420 / chars.length);
+  g.font = `${fs}px ${FONT_BRUSH}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  chars.forEach((ch, i) => {
+    const y = Ht / 2 + (i - (chars.length - 1) / 2) * fs * 1.02;
+    g.lineJoin = 'round'; g.lineWidth = 10; g.strokeStyle = '#062818'; g.strokeText(ch, Wd / 2, y);
+    g.fillStyle = '#0b3a22'; g.fillText(ch, Wd / 2, y);
+  });
+  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+}
+
 export function makeMudflapTexture(text) {
   const [c, g] = makeCanvas(256, 512);
   g.fillStyle = '#0c0c0e'; g.fillRect(0, 0, 256, 512);
@@ -461,178 +540,6 @@ function goldGradient(g, y0, y1) {
   return grd;
 }
 
-// 箱絵の上下を縁取る和柄の帯（青海波・七宝・鱗文）
-function wagaraBand(g, kind, y0, h, W) {
-  g.save();
-  g.beginPath(); g.rect(0, y0, W, h); g.clip();
-  if (kind === 1) {
-    g.fillStyle = '#0c1e52'; g.fillRect(0, y0, W, h);
-    const R = h * 0.62;
-    for (let row = 0; row < 5; row++) {
-      const cy = y0 + row * R * 0.5, off = row % 2 ? R : 0;
-      for (let x = -R + off; x < W + R; x += 2 * R) {
-        for (let k = 0; k < 4; k++) {
-          const rr = R * (1 - k * 0.24);
-          g.beginPath(); g.arc(x, cy, rr, Math.PI, Math.PI * 2);
-          g.fillStyle = k % 2 ? '#0c1e52' : '#1d3f8c'; g.fill();
-          g.strokeStyle = k === 0 ? '#e0b850' : '#8fb4ff'; g.lineWidth = k === 0 ? 3 : 2; g.stroke();
-        }
-      }
-    }
-  } else if (kind === 2) {
-    g.fillStyle = '#3a0a28'; g.fillRect(0, y0, W, h);
-    const r = h * 0.5;
-    g.strokeStyle = '#f0c8e0'; g.lineWidth = 3;
-    for (const [ox, oy] of [[0, 0], [r, r]]) {
-      for (let x = ox; x < W + 2 * r; x += 2 * r) for (let y = y0 + oy - 2 * r; y < y0 + h + 2 * r; y += 2 * r) {
-        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
-      }
-    }
-    g.fillStyle = '#e8b848';
-    for (let x = 0; x < W + 2 * r; x += 2 * r) { g.beginPath(); g.arc(x + r, y0 + h / 2, 4, 0, Math.PI * 2); g.fill(); }
-  } else {
-    g.fillStyle = '#5a0606'; g.fillRect(0, y0, W, h);
-    const s = h;
-    for (let x = 0, k = 0; x < W + s; x += s / 2, k++) {
-      g.beginPath();
-      if (k % 2) { g.moveTo(x - s / 2, y0); g.lineTo(x + s / 2, y0); g.lineTo(x, y0 + h); }
-      else { g.moveTo(x - s / 2, y0 + h); g.lineTo(x + s / 2, y0 + h); g.lineTo(x, y0); }
-      g.closePath();
-      g.fillStyle = k % 2 ? '#8a1008' : '#e8b040'; g.fill();
-    }
-  }
-  g.restore();
-  g.fillStyle = goldGradient(g, y0, y0 + 6);
-  g.fillRect(0, y0, W, 5); g.fillRect(0, y0 + h - 5, W, 5);
-}
-
-// 絵の具の筆跡とニスのつや（手描きの箱絵らしさ）
-function paintGrain(g, W, H, r) {
-  g.save();
-  g.globalAlpha = 0.06;
-  for (let k = 0; k < 900; k++) {
-    const x = r() * W, y = r() * H, l = 20 + r() * 60;
-    g.strokeStyle = r() < 0.5 ? '#ffffff' : '#000000';
-    g.lineWidth = 1 + r() * 2;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (r() - 0.5) * 6); g.stroke();
-  }
-  g.restore();
-}
-
-// 箱絵 (2048 x 600)。すべて手続き的に描くオリジナル図案。
-export function makeBoxArt(kind, name) {
-  const W = 2048, H = 600;
-  const [c, g] = makeCanvas(W, H);
-  const r = mulberry32(100 + kind);
-  if (kind === 1) {
-    // 富士と大波
-    const sky = g.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#0a0c2a'); sky.addColorStop(0.55, '#3a1848'); sky.addColorStop(0.8, '#c03a28'); sky.addColorStop(1, '#f0a040');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    for (let k = 0; k < 160; k++) { g.fillStyle = `rgba(255,255,255,${r() * 0.8})`; g.fillRect(r() * W, r() * H * 0.5, 2, 2); }
-    // 月
-    const mg = g.createRadialGradient(1500, 150, 10, 1500, 150, 120);
-    mg.addColorStop(0, '#fffbe8'); mg.addColorStop(0.6, '#ffe8a0'); mg.addColorStop(1, 'rgba(255,220,120,0)');
-    g.fillStyle = mg; g.beginPath(); g.arc(1500, 150, 120, 0, Math.PI * 2); g.fill();
-    // 富士
-    g.fillStyle = '#26305a';
-    g.beginPath(); g.moveTo(780, H); g.lineTo(1180, 170); g.lineTo(1260, 165); g.lineTo(1700, H); g.closePath(); g.fill();
-    g.fillStyle = '#f4f6ff';
-    g.beginPath(); g.moveTo(1180, 170); g.lineTo(1260, 165);
-    g.lineTo(1330, 300); g.lineTo(1300, 280); g.lineTo(1270, 320); g.lineTo(1235, 270); g.lineTo(1200, 330); g.lineTo(1170, 280); g.lineTo(1130, 300); g.closePath(); g.fill();
-    // 大波
-    const wave = (x0, y0, s, col) => {
-      g.fillStyle = col;
-      g.beginPath();
-      g.moveTo(x0 - 600 * s, H);
-      g.bezierCurveTo(x0 - 500 * s, y0 + 150 * s, x0 - 200 * s, y0 - 160 * s, x0 + 60 * s, y0 - 120 * s);
-      g.bezierCurveTo(x0 + 220 * s, y0 - 100 * s, x0 + 260 * s, y0 + 20 * s, x0 + 160 * s, y0 + 40 * s);
-      g.bezierCurveTo(x0 + 120 * s, y0 - 30 * s, x0 + 40 * s, y0 - 20 * s, x0 + 60 * s, y0 + 60 * s);
-      g.bezierCurveTo(x0 + 120 * s, y0 + 250 * s, x0 + 400 * s, y0 + 300 * s, x0 + 600 * s, H);
-      g.closePath(); g.fill();
-      // 波頭のしぶき
-      g.fillStyle = '#f4f8ff';
-      for (let k = 0; k < 40; k++) {
-        const t = k / 40;
-        const px = x0 - 100 * s + t * 330 * s + (r() - 0.5) * 20 * s;
-        const py = y0 - 110 * s + Math.sin(t * Math.PI) * -20 * s + (r() - 0.5) * 30 * s;
-        g.beginPath(); g.arc(px, py, (4 + r() * 10) * s, 0, Math.PI * 2); g.fill();
-      }
-      g.strokeStyle = 'rgba(240,248,255,0.7)'; g.lineWidth = 4 * s;
-      for (let k = 0; k < 7; k++) {
-        g.beginPath();
-        g.moveTo(x0 - 500 * s + k * 60 * s, H - k * 20 * s);
-        g.quadraticCurveTo(x0 - 300 * s + k * 50 * s, y0 + 60 * s + k * 25 * s, x0 + k * 30 * s, y0 - 60 * s + k * 30 * s);
-        g.stroke();
-      }
-    };
-    wave(380, 260, 1.05, '#123a8a');
-    wave(820, 420, 0.6, '#1a4aa0');
-    brushText(g, name, 1820, H / 2, 150, { fill: goldGradient(g, 0, H), stroke: '#200800', vertical: true, glow: '#ffcc60' });
-  } else if (kind === 2) {
-    // 夜桜吹雪
-    const sky = g.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#08061a'); sky.addColorStop(1, '#2a1038');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-    const mg = g.createRadialGradient(560, 210, 20, 560, 210, 170);
-    mg.addColorStop(0, '#fffef4'); mg.addColorStop(0.7, '#fff0c8'); mg.addColorStop(1, 'rgba(255,240,200,0)');
-    g.fillStyle = mg; g.beginPath(); g.arc(560, 210, 170, 0, Math.PI * 2); g.fill();
-    const branch = (x, y, ang, len, w, depth) => {
-      if (depth <= 0 || len < 8) {
-        for (let k = 0; k < 6; k++) blossom(x + (r() - 0.5) * 40, y + (r() - 0.5) * 40, 10 + r() * 10);
-        return;
-      }
-      const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
-      g.strokeStyle = '#1a0c10'; g.lineWidth = w; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + x2) / 2 + (r() - 0.5) * 30, (y + y2) / 2 + (r() - 0.5) * 30, x2, y2); g.stroke();
-      const n = 2 + (r() < 0.4 ? 1 : 0);
-      for (let k = 0; k < n; k++) branch(x2, y2, ang + (r() - 0.5) * 1.3, len * (0.62 + r() * 0.15), w * 0.65, depth - 1);
-    };
-    const blossom = (x, y, s) => {
-      g.save(); g.translate(x, y); g.rotate(r() * 6.28);
-      g.fillStyle = r() < 0.5 ? '#ffd0e0' : '#ffb0c8';
-      for (let p = 0; p < 5; p++) {
-        g.rotate(Math.PI * 2 / 5);
-        g.beginPath(); g.ellipse(0, -s * 0.55, s * 0.35, s * 0.55, 0, 0, Math.PI * 2); g.fill();
-      }
-      g.fillStyle = '#c03060'; g.beginPath(); g.arc(0, 0, s * 0.18, 0, Math.PI * 2); g.fill();
-      g.restore();
-    };
-    branch(-20, 80, 0.15, 260, 36, 6);
-    branch(1300, -30, 1.9, 220, 30, 6);
-    branch(1400, H + 20, -1.2, 200, 30, 5);
-    for (let k = 0; k < 260; k++) {
-      const x = r() * W, y = r() * H, s = 4 + r() * 8;
-      g.save(); g.translate(x, y); g.rotate(r() * 6.28);
-      g.fillStyle = `rgba(255,${190 + r() * 50},${210 + r() * 30},${0.6 + r() * 0.4})`;
-      g.beginPath(); g.ellipse(0, 0, s, s * 0.6, 0, 0, Math.PI * 2); g.fill(); g.restore();
-    }
-    brushText(g, name, 1050, H / 2, 210, { fill: '#ffffff', stroke: '#c01050', glow: '#ff80c0' });
-  } else if (kind === 3) {
-    // 紅蓮の炎
-    g.fillStyle = '#060204'; g.fillRect(0, 0, W, H);
-    const layers = [['#601008', 1.0], ['#c02010', 0.85], ['#f06018', 0.65], ['#ffb020', 0.45], ['#fff0a0', 0.25]];
-    for (const [col, hmul] of layers) {
-      g.fillStyle = col;
-      g.beginPath(); g.moveTo(0, H);
-      for (let x = 0; x <= W; x += 40) {
-        const tongue = Math.pow(Math.abs(Math.sin(x * 0.0045 + hmul * 3)), 3) * 0.6 + Math.abs(Math.sin(x * 0.013 + hmul)) * 0.35;
-        const y = H - H * hmul * (0.35 + tongue) - r() * 20;
-        g.quadraticCurveTo(x - 20, y + 60, x, y);
-      }
-      g.lineTo(W, H); g.closePath(); g.fill();
-    }
-    brushText(g, name, W / 2, H * 0.42, 230, { fill: goldGradient(g, 100, 400), stroke: '#200000', glow: '#ff4000' });
-    brushText(g, '天下御免', 260, 120, 70, { fill: '#ffe0a0', stroke: '#300000' });
-  }
-  if (kind >= 1 && kind <= 3) {
-    paintGrain(g, W, H, r);
-    wagaraBand(g, kind, 0, 46, W);
-    wagaraBand(g, kind, H - 46, 46, W);
-  }
-  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
-}
-
 export function makeChromeLetteringTexture(name) {
   // 鏡面箱に重ねる文字（透明背景）
   const W = 2048, H = 600;
@@ -644,12 +551,11 @@ export function makeChromeLetteringTexture(name) {
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
 
-// 観音扉の絵（512x512）。箱絵の主題を後ろ姿へつなぐ。ロック棒やヒンジは立体で付けるので描かない。
-// kind 0:アルミ無地 1:富士と大波 2:夜桜吹雪 3:紅蓮の炎 4:鏡面扉に重ねる金文字（透明地）
+// 観音扉（512x512）。ロック棒やヒンジは立体で付けるので描かない。絵入りの扉は boxArt.js の makeRearArt。
+// kind 0:アルミ無地 4:鏡面扉に重ねる金文字（透明地）
 export function makeRearDoorTexture(name, kind = 0) {
   const S = 512, half = S / 2;
   const [c, g] = makeCanvas(S, S);
-  const r = mulberry32(300 + kind);
   const wrap = { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping };
   if (kind === 4) {
     g.clearRect(0, 0, S, S);
@@ -658,7 +564,7 @@ export function makeRearDoorTexture(name, kind = 0) {
     brushText(g, name, half, half - 10, 118, { fill: goldGradient(g, 170, 330), stroke: '#2a1000' });
     return toTex(c, wrap);
   }
-  if (kind === 0) {
+  {
     const grd = g.createLinearGradient(0, 0, 0, S);
     grd.addColorStop(0, '#d4d8dc'); grd.addColorStop(1, '#a2a6aa');
     g.fillStyle = grd; g.fillRect(0, 0, S, S);
@@ -669,83 +575,7 @@ export function makeRearDoorTexture(name, kind = 0) {
     brushText(g, name, half, 116, 66, { fill: '#1c1c1c', stroke: '#f2f2f2' });
     g.font = `bold 40px ${FONT_GOTHIC}`; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#c01010'; g.fillText('安全第一', half, 404);
-    return toTex(c, wrap);
   }
-  // 左右の扉で鏡写しになる構図（合わせ目に月や炎の芯がくる）
-  const mirrored = (draw) => { draw(); g.save(); g.translate(S, 0); g.scale(-1, 1); draw(); g.restore(); };
-  if (kind === 1) {
-    const sky = g.createLinearGradient(0, 0, 0, S);
-    sky.addColorStop(0, '#0a0c2a'); sky.addColorStop(0.5, '#3a1848'); sky.addColorStop(0.78, '#b0382a'); sky.addColorStop(1, '#e89040');
-    g.fillStyle = sky; g.fillRect(0, 0, S, S);
-    for (let k = 0; k < 70; k++) { g.fillStyle = `rgba(255,255,255,${r() * 0.8})`; g.fillRect(r() * S, r() * S * 0.45, 2, 2); }
-    const mg = g.createRadialGradient(half, 200, 8, half, 200, 96);
-    mg.addColorStop(0, '#fffbe8'); mg.addColorStop(0.62, '#ffe6a0'); mg.addColorStop(1, 'rgba(255,220,120,0)');
-    g.fillStyle = mg; g.beginPath(); g.arc(half, 200, 96, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#26305a';
-    g.beginPath(); g.moveTo(110, S); g.lineTo(236, 300); g.lineTo(276, 300); g.lineTo(402, S); g.closePath(); g.fill();
-    g.fillStyle = '#f4f6ff';
-    g.beginPath(); g.moveTo(236, 300); g.lineTo(276, 300); g.lineTo(300, 344); g.lineTo(282, 336); g.lineTo(266, 352); g.lineTo(250, 334); g.lineTo(230, 348); g.lineTo(214, 338); g.closePath(); g.fill();
-    mirrored(() => {
-      g.fillStyle = '#123a8a';
-      g.beginPath(); g.moveTo(-20, S);
-      g.bezierCurveTo(10, 400, 90, 330, 170, 352);
-      g.bezierCurveTo(222, 366, 226, 410, 196, 418);
-      g.bezierCurveTo(182, 392, 150, 392, 156, 420);
-      g.bezierCurveTo(166, 470, 210, 492, 250, S);
-      g.closePath(); g.fill();
-      g.fillStyle = '#f4f8ff';
-      for (let k = 0; k < 16; k++) { g.beginPath(); g.arc(120 + k * 6 + (r() - 0.5) * 8, 346 - Math.sin(k / 15 * Math.PI) * 10 + (r() - 0.5) * 10, 3 + r() * 5, 0, Math.PI * 2); g.fill(); }
-      g.strokeStyle = 'rgba(240,248,255,0.7)'; g.lineWidth = 3;
-      for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(10 + k * 24, S - k * 8); g.quadraticCurveTo(70 + k * 20, 400 + k * 14, 160 + k * 10, 360 + k * 14); g.stroke(); }
-    });
-    brushText(g, name, half, 96, 88, { fill: goldGradient(g, 50, 140), stroke: '#200800', glow: '#ffcc60' });
-  } else if (kind === 2) {
-    const sky = g.createLinearGradient(0, 0, 0, S);
-    sky.addColorStop(0, '#08061a'); sky.addColorStop(1, '#2a1038');
-    g.fillStyle = sky; g.fillRect(0, 0, S, S);
-    const mg = g.createRadialGradient(half, 250, 12, half, 250, 120);
-    mg.addColorStop(0, '#fffef4'); mg.addColorStop(0.7, '#fff0c8'); mg.addColorStop(1, 'rgba(255,240,200,0)');
-    g.fillStyle = mg; g.beginPath(); g.arc(half, 250, 120, 0, Math.PI * 2); g.fill();
-    const blossom = (x, y, s) => {
-      g.save(); g.translate(x, y); g.rotate(r() * 6.28);
-      g.fillStyle = r() < 0.5 ? '#ffd0e0' : '#ffb0c8';
-      for (let p = 0; p < 5; p++) { g.rotate((Math.PI * 2) / 5); g.beginPath(); g.ellipse(0, -s * 0.55, s * 0.35, s * 0.55, 0, 0, Math.PI * 2); g.fill(); }
-      g.fillStyle = '#c03060'; g.beginPath(); g.arc(0, 0, s * 0.18, 0, Math.PI * 2); g.fill();
-      g.restore();
-    };
-    const branch = (x, y, ang, len, w, depth) => {
-      if (depth <= 0 || len < 6) { for (let k = 0; k < 4; k++) blossom(x + (r() - 0.5) * 26, y + (r() - 0.5) * 26, 8 + r() * 7); return; }
-      const x2 = x + Math.cos(ang) * len, y2 = y + Math.sin(ang) * len;
-      g.strokeStyle = '#1a0c10'; g.lineWidth = w; g.lineCap = 'round';
-      g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo((x + x2) / 2 + (r() - 0.5) * 20, (y + y2) / 2 + (r() - 0.5) * 20, x2, y2); g.stroke();
-      for (let k = 0; k < 2; k++) branch(x2, y2, ang + (r() - 0.5) * 1.3, len * (0.64 + r() * 0.12), w * 0.65, depth - 1);
-    };
-    mirrored(() => branch(-10, 30, 0.45, 120, 18, 5));
-    for (let k = 0; k < 120; k++) {
-      g.save(); g.translate(r() * S, r() * S); g.rotate(r() * 6.28);
-      g.fillStyle = `rgba(255,${190 + r() * 50},${210 + r() * 30},${0.6 + r() * 0.4})`;
-      g.beginPath(); g.ellipse(0, 0, 3 + r() * 5, 2 + r() * 3, 0, 0, Math.PI * 2); g.fill(); g.restore();
-    }
-    brushText(g, name, half, 420, 92, { fill: '#ffffff', stroke: '#c01050', glow: '#ff80c0' });
-  } else {
-    g.fillStyle = '#060204'; g.fillRect(0, 0, S, S);
-    const layers = [['#601008', 0.95], ['#c02010', 0.8], ['#f06018', 0.6], ['#ffb020', 0.42], ['#fff0a0', 0.24]];
-    for (const [col, hm] of layers) {
-      g.fillStyle = col;
-      g.beginPath(); g.moveTo(0, S);
-      for (let x = 0; x <= S; x += 16) {
-        const d = Math.abs(x - half) / half;
-        const tongue = Math.pow(Math.abs(Math.sin(x * 0.03 + hm * 3)), 3) * 0.5 + (1 - d) * 0.35;
-        g.quadraticCurveTo(x - 8, S - S * hm * (0.3 + tongue) + 30, x, S - S * hm * (0.3 + tongue) - r() * 12);
-      }
-      g.lineTo(S, S); g.closePath(); g.fill();
-    }
-    brushText(g, name, half, 150, 96, { fill: goldGradient(g, 100, 200), stroke: '#200000', glow: '#ff4000' });
-    brushText(g, '天下御免', half, 64, 40, { fill: '#ffe0a0', stroke: '#300000' });
-  }
-  paintGrain(g, S, S, r);
-  wagaraBand(g, kind, 0, 26, S);
-  wagaraBand(g, kind, S - 26, 26, S);
   return toTex(c, wrap);
 }
 
