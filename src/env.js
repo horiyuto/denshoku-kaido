@@ -6,6 +6,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mulberry32 } from './rng.js';
 
 // ---- レンダラー・ポストエフェクト ----
+const BLOOM_DEFAULT = { strength: 0.55, radius: 0.35, threshold: 1.0 };
+
 export class Gfx {
   constructor(parent, quality = 2) {
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
@@ -15,7 +17,7 @@ export class Gfx {
     parent.appendChild(r.domElement);
     this.composer = new EffectComposer(r);
     this.renderPass = new RenderPass(new THREE.Scene(), new THREE.PerspectiveCamera());
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.35, 1.0);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM_DEFAULT.strength, BLOOM_DEFAULT.radius, BLOOM_DEFAULT.threshold);
     this.output = new OutputPass();
     this.composer.addPass(this.renderPass);
     this.composer.addPass(this.bloom);
@@ -55,6 +57,9 @@ export class Gfx {
   render(scene, camera) {
     this.renderer.toneMappingExposure = scene.userData.exposure ?? 1.0;
     if (this.quality === 0) { this.renderer.render(scene, camera); return; }
+    // シーンごとのにじみ（指定がなければ走行シーンの既定値）
+    const b = scene.userData.bloom || BLOOM_DEFAULT;
+    this.bloom.strength = b.strength; this.bloom.radius = b.radius; this.bloom.threshold = b.threshold;
     this.renderPass.scene = scene;
     this.renderPass.camera = camera;
     this.composer.render();

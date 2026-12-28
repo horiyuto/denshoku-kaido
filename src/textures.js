@@ -293,8 +293,11 @@ export function makeAndonTexture(text, style = 0) {
   g.font = `${fs}px ${FONT_BRUSH}`;
   while (g.measureText(text).width > W * 0.86 && fs > 40) { fs -= 6; g.font = `${fs}px ${FONT_BRUSH}`; }
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.lineWidth = 10; g.strokeStyle = '#ffffff'; g.strokeText(text, W / 2, H / 2 + 8);
-  g.fillStyle = style === 0 ? '#141414' : '#9a0018';
+  // 遠目でも屋号が読めるよう、白いふちは付けず同系の濃い色で字を太らせる
+  const ink = style === 0 ? '#141414' : '#7a0012';
+  g.lineJoin = 'round';
+  g.lineWidth = 16; g.strokeStyle = style === 0 ? '#000000' : '#4a0008'; g.strokeText(text, W / 2, H / 2 + 8);
+  g.fillStyle = ink;
   g.fillText(text, W / 2, H / 2 + 8);
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
