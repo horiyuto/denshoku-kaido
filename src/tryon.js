@@ -1,4 +1,5 @@
 import { PARTS, decoScore } from './data.js';
+import { inertParts } from './vehicleSpec.js';
 
 // Camera framing per part, in truck coordinates (front is -z, the garage shows the +x side).
 // dir points from the part to the camera; size is the half extent to keep in view.
@@ -28,6 +29,8 @@ export const PART_VIEWS = {
   accent: { at: 'cab', target: [0, 2.0, -4.9], dir: [1, 0.2, -0.75], dist: 9, size: [2.6, 1.9] },
   grille: { at: 'cab', target: [0, 1.65, -6.0], dir: [0.35, 0.12, -1], dist: 6, size: [1.9, 1.2] },
   head: { at: 'cab', target: [0, 1.45, -6.0], dir: [0.45, 0.1, -1], dist: 6, size: [1.9, 1.0] },
+  fog: { at: 'front', target: [0, 0.6, -6.3], dir: [0.5, 0.12, -1], dist: 6.5, size: [1.9, 0.9] },
+  reefer: { at: 'cab', target: [0, 2.1, -2.1], dir: [1, 0.25, -0.45], dist: 12, size: [4.0, 2.2] },
   mirror: { at: 'cab', target: [0, 2.4, -5.9], dir: [0.5, 0.2, -1], dist: 8, size: [2.5, 1.4] },
   roof: { at: 'cab', target: [0, 3.6, -4.9], dir: [0.7, 0.7, -0.8], dist: 8.5, size: [2.4, 1.3] },
   frame: { at: 'cab', target: [0, 3.0, -3.4], dir: [1, 0.35, -0.35], dist: 9, size: [2.4, 2.0] },
@@ -85,13 +88,16 @@ export const stepOption = (part, oi, dir) => (oi + dir + part.options.length) % 
 
 // Trying a whole sample truck: which parts differ from the player's truck, what the chosen ones cost,
 // and the look with only the chosen parts swapped. pick is a Set of part keys (all differing parts when omitted).
+// Parts the sample cannot show (the bed of a tractor head, box art on a flat bed, ...) are left as the player has them,
+// so nothing invisible is charged for and the player's own bed is never taken off.
 // Reads the save but never writes to it.
 export function presetTryOn(state, cfg, pick) {
   const config = { ...state.config };
   const rows = [];
+  const inert = inertParts(cfg);
   for (const part of PARTS) {
     const oi = cfg[part.key] || 0, cur = state.config[part.key] || 0;
-    if (oi === cur) continue;
+    if (oi === cur || inert.has(part.key)) continue;
     const option = part.options[oi];
     const owned = (state.owned[part.key] || [0]).includes(oi);
     const on = pick ? pick.has(part.key) : true;

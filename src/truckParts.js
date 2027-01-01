@@ -33,6 +33,8 @@ export const CAB_TYPES = [
   cabType({ name: '欧州', belt: 2.3, ws: [-5.935, 2.3, -5.875, 3.32], top: 3.64, roofF: -5.68, crown: [-5.87, 3.62], tk: 0.025, uw: 1.225, face: 'eu' }),
   cabType({ name: '欧州ハイルーフ', belt: 2.3, ws: [-5.935, 2.3, -5.875, 3.32], top: 4.04, roofF: -5.58, crown: [-5.88, 4.02], tk: 0.03, uw: 1.225, face: 'eu', high: true }),
   cabType({ name: '昭和', belt: 2.14, ws: [-5.93, 2.16, -5.88, 3.0], top: 3.2, roofF: -5.64, crown: [-5.9, 3.19], tk: 0.035, uw: 1.225, face: 'jp', showa: true }),
+  // 曲線ハイルーフ：屋根の前を大きく丸めて後ろへ流し、後ろの角も丸く落とす（肩も丸める）
+  cabType({ name: '曲線ハイルーフ', belt: 2.3, ws: [-5.935, 2.3, -5.875, 3.32], top: 3.98, roofF: -4.95, crown: [-5.93, 4.0], tk: 0.08, uw: 1.225, face: 'eu', high: true, curve: true }),
 ];
 export const cabXv = (c, y) => (y < c.belt ? c.hw : c.uw * (1 - (c.tk * Math.max(0, y - c.uy0)) / (c.top - c.uy0)));
 // キャブの型に合わせた側面・フロントガラス面への配置
@@ -60,13 +62,14 @@ export function cabShellGeo(G, ti) {
   const up = new THREE.Shape();
   up.moveTo(z0, c.uy0);
   up.lineTo(c.back, c.uy0);
-  up.lineTo(c.back, c.top - 0.12);
-  up.quadraticCurveTo(c.back, c.top, c.back - 0.12, c.top);
+  const rb = c.curve ? 0.55 : 0.12;
+  up.lineTo(c.back, c.top - rb);
+  up.quadraticCurveTo(c.back, c.top, c.back - rb, c.top);
   up.lineTo(c.roofF, c.top - 0.02);
   up.quadraticCurveTo(c.crown[0], c.crown[1], z1, y1);
   up.lineTo(z0, y0);
   up.closePath();
-  const cu = extrudeX(up, 2 * c.uw, 0.08, 3, 7);
+  const cu = c.curve ? extrudeX(up, 2 * c.uw, 0.15, 5, 12) : extrudeX(up, 2 * c.uw, 0.08, 3, 7);
   const p = cu.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i);

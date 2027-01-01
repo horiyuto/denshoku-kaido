@@ -200,7 +200,7 @@ export class Drive {
     const h = st.config.horn || 0;
     const equippedHorn = this.classic && h > 0;
     if (a.yankee || (a.hornStart && equippedHorn)) {
-      if (h > 0) { audio.yankee(h === 1 ? 0 : 1 + (this.ykStyle++ % 2)); this.honkT = 2.5; }
+      if (h > 0) { audio.yankee(h === 1 || h === 3 ? 0 : 1 + (this.ykStyle++ % 2)); this.honkT = 2.5; }
       else this.hornPulse = 0.45;
     } else if (a.hornStart) this.hornPulse = 0.15;
     this.hornPulse = Math.max(0, this.hornPulse - dt);

@@ -45,8 +45,9 @@ export const CARGO_TYPES = [
   { name: '荷台なし', kind: 'none' },
   { name: 'パネルバン（小）', kind: 'box', h: 2.1, panel: true },
   { name: '深平＋白い継ぎ枠', kind: 'flat', gate: 0.95, topFrame: true },
-  { name: '高い枠（茶）', kind: 'flat', gate: 1.8, wood: true },
+  { name: '高い枠（茶）＋後ろクレーン', kind: 'flat', gate: 1.8, wood: true, crane: 'grapple' },
   { name: '丸太運搬（前クレーン）', kind: 'flat', gate: 0.18, stakes: 'brown', crane: 'front' },
+  { name: '後端傾斜の箱（格子枠）', kind: 'box', h: 2.58, slope: 0.8, slopeH: 0.85 },
 ];
 
 // 荷台の上端（床からの高さ、大型の寸法）
@@ -60,6 +61,24 @@ export function cargoHeight(cargo) {
   }
 }
 const round = (v) => Math.round(v * 1000) / 1000;
+
+// 実際に載る荷台の作り（トラクターヘッド単体は荷台の設定にかかわらず 'none'）
+export function bodyKind(cfg = {}) {
+  const ch = CHASSIS[cfg.chassis || 0] || CHASSIS[0];
+  if (ch.tractor && !ch.trailer) return 'none';
+  return (CARGO_TYPES[cfg.cargo || 0] || CARGO_TYPES[0]).kind;
+}
+export const isHeadOnly = (cfg = {}) => { const ch = CHASSIS[cfg.chassis || 0] || CHASSIS[0]; return !!ch.tractor && !ch.trailer; };
+
+// この車では見た目に表れない部品（ヘッド単体の荷台、荷台のない車の荷台の色、箱でない荷台の絵・冷凍機、積めない荷台の積荷）
+export function inertParts(cfg = {}) {
+  const kind = bodyKind(cfg), s = new Set();
+  if (isHeadOnly(cfg)) s.add('cargo');
+  if (kind === 'none') s.add('bodyColor');
+  if (kind !== 'box') { s.add('boxArt'); s.add('reefer'); }
+  if (!['flat', 'carrier', 'dump'].includes(kind)) s.add('load');
+  return s;
+}
 
 // 車体の寸法と車輪の位置。z は組み立て座標（前が -z）、offset を足すと全長の中央が 0 になる。
 export function vehicleLayout(cfg = {}) {
