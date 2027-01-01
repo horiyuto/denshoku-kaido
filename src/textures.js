@@ -261,12 +261,22 @@ export function makeChevronTexture() {
 }
 
 // 行灯
+// style 0:暖色の地 1:白〜桃 2:緑白 3:赤 4:白地に桃の字 5:白 6:黄
+const ANDON_STYLES = [
+  { bg: ['#fff8e0', '#ffd890'], edge: 'rgba(120,50,0,0.38)', ink: '#141414', inkEdge: '#000000', wave: '#b01010' },
+  { bg: ['#e0f0ff', '#ffffff', '#ffe0f0'], edge: 'rgba(40,0,60,0.3)', ink: '#7a0012', inkEdge: '#4a0008', wave: '#2050c0' },
+  { bg: ['#d6ffe6', '#ffffff', '#c4f6da'], edge: 'rgba(0,60,30,0.3)', ink: '#0b4a28', inkEdge: '#032a14', wave: '#0c7a40' },
+  { bg: ['#ffd0c8', '#ff6a5a', '#e02818'], edge: 'rgba(80,0,0,0.4)', ink: '#fff4e0', inkEdge: '#5a0000', wave: '#ffe080' },
+  { bg: ['#fff4fa', '#ffffff', '#ffe8f4'], edge: 'rgba(80,0,40,0.25)', ink: '#e0206a', inkEdge: '#6a0030', wave: '#e0206a' },
+  { bg: ['#f4f8ff', '#ffffff', '#eef2f8'], edge: 'rgba(0,0,40,0.22)', ink: '#101828', inkEdge: '#000000', wave: '#2050c0' },
+  { bg: ['#fff6b0', '#ffd830', '#f0b000'], edge: 'rgba(90,50,0,0.35)', ink: '#1a1000', inkEdge: '#000000', wave: '#b01010' },
+];
 export function makeAndonTexture(text, style = 0) {
   const W = 1024, H = 256;
   const [c, g] = makeCanvas(W, H);
+  const st = ANDON_STYLES[style] || ANDON_STYLES[0];
   const grd = g.createLinearGradient(0, 0, 0, H);
-  if (style === 0) { grd.addColorStop(0, '#fff8e0'); grd.addColorStop(1, '#ffd890'); }
-  else { grd.addColorStop(0, '#e0f0ff'); grd.addColorStop(0.5, '#ffffff'); grd.addColorStop(1, '#ffe0f0'); }
+  st.bg.forEach((col, i) => grd.addColorStop(i / (st.bg.length - 1), col));
   g.fillStyle = grd; g.fillRect(0, 0, W, H);
   // 内照式の看板らしく、蛍光管の明るい筋と周辺の減光を入れる
   for (const ty of [0.3, 0.52, 0.74]) {
@@ -275,14 +285,14 @@ export function makeAndonTexture(text, style = 0) {
     g.fillStyle = b; g.fillRect(0, H * ty - 28, W, 56);
   }
   const vg = g.createRadialGradient(W / 2, H / 2, H * 0.5, W / 2, H / 2, W * 0.62);
-  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, style === 0 ? 'rgba(120,50,0,0.38)' : 'rgba(40,0,60,0.3)');
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, st.edge);
   g.fillStyle = vg; g.fillRect(0, 0, W, H);
   // 両端に波頭の飾り
   g.lineCap = 'round';
   for (const sx of [1, -1]) {
     const cx = sx > 0 ? 112 : W - 112;
     for (let k = 0; k < 3; k++) {
-      g.strokeStyle = k === 1 ? '#d4a020' : style === 0 ? '#b01010' : '#2050c0';
+      g.strokeStyle = k === 1 ? '#d4a020' : st.wave;
       g.lineWidth = 9;
       g.beginPath(); g.arc(cx, H / 2 + 34 - k * 6, 46 - k * 14, Math.PI * (sx > 0 ? 1.05 : -0.05), Math.PI * (sx > 0 ? 1.95 : 0.85)); g.stroke();
     }
@@ -294,10 +304,9 @@ export function makeAndonTexture(text, style = 0) {
   while (g.measureText(text).width > W * 0.86 && fs > 40) { fs -= 6; g.font = `${fs}px ${FONT_BRUSH}`; }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   // 遠目でも屋号が読めるよう、白いふちは付けず同系の濃い色で字を太らせる
-  const ink = style === 0 ? '#141414' : '#7a0012';
   g.lineJoin = 'round';
-  g.lineWidth = 16; g.strokeStyle = style === 0 ? '#000000' : '#4a0008'; g.strokeText(text, W / 2, H / 2 + 8);
-  g.fillStyle = ink;
+  g.lineWidth = 16; g.strokeStyle = st.inkEdge; g.strokeText(text, W / 2, H / 2 + 8);
+  g.fillStyle = st.ink;
   g.fillText(text, W / 2, H / 2 + 8);
   return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }
@@ -669,4 +678,65 @@ export function makeShopFrontTexture() {
   g.fillStyle = 'rgba(255,255,255,0.12)';
   g.beginPath(); g.moveTo(30, 0); g.lineTo(80, 0); g.lineTo(20, 128); g.lineTo(-30, 128); g.fill();
   return toTex(c);
+}
+
+// 菱形の金網（グリル・背柱・グリルガード）。地は黒
+export function makeLatticeTexture() {
+  const S = 128;
+  const [c, g] = makeCanvas(S, S);
+  g.fillStyle = '#060608'; g.fillRect(0, 0, S, S);
+  const bar = g.createLinearGradient(0, 0, S, S);
+  bar.addColorStop(0, '#f4f4f4'); bar.addColorStop(0.5, '#6c7076'); bar.addColorStop(1, '#e6e8ea');
+  g.strokeStyle = bar; g.lineWidth = 11; g.lineCap = 'square';
+  const lines = [[[0, 0], [S, S]], [[S, 0], [0, S]], [[-S / 2, S / 2], [S / 2, S * 1.5]], [[S / 2, -S / 2], [S * 1.5, S / 2]], [[S / 2, -S / 2], [-S / 2, S / 2]], [[S * 1.5, S / 2], [S / 2, S * 1.5]]];
+  for (const [a, b] of lines) { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+  g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 2;
+  for (const [a, b] of lines.slice(0, 2)) { g.beginPath(); g.moveTo(a[0] - 2, a[1]); g.lineTo(b[0] - 2, b[1]); g.stroke(); }
+  return toTex(c);
+}
+
+// 縞鋼板（積載車の床）
+export function makeCheckerPlateTexture() {
+  const S = 128;
+  const [c, g] = makeCanvas(S, S);
+  g.fillStyle = '#9ea2a6'; g.fillRect(0, 0, S, S);
+  for (let y = 0; y < S; y += 16) {
+    for (let x = 0; x < S; x += 16) {
+      const a = ((x + y) / 16) % 2 ? Math.PI / 4 : -Math.PI / 4;
+      g.save(); g.translate(x + 8, y + 8); g.rotate(a);
+      g.fillStyle = '#d8dcdf'; g.fillRect(-6, -1.6, 12, 3.2);
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(-6, 1.6, 12, 1.2);
+      g.restore();
+    }
+  }
+  return toTex(c);
+}
+
+// 空色のぼかし（下が濃く上へ白く抜ける箱の塗装）
+export function makeSkyGradientTexture() {
+  const [c, g] = makeCanvas(16, 256);
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0, '#f4fbff'); grd.addColorStop(0.45, '#bfe4f6'); grd.addColorStop(1, '#4c9ed0');
+  g.fillStyle = grd; g.fillRect(0, 0, 16, 256);
+  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
+}
+
+// 泥除けの柄（2:白地に屋号 3:黒地に金の星形）
+export function makeMudflapStyleTexture(style, text) {
+  const [c, g] = makeCanvas(256, 512);
+  g.fillStyle = style === 2 ? '#f2f2ee' : '#0c0c0e'; g.fillRect(0, 0, 256, 512);
+  g.strokeStyle = style === 2 ? '#8a8a8a' : '#c8c8c8'; g.lineWidth = 6; g.strokeRect(14, 14, 228, 484);
+  if (style === 3) {
+    g.fillStyle = '#e8c040';
+    for (const cy of [150, 340]) {
+      g.beginPath();
+      for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, r = k % 2 ? 36 : 84; g.lineTo(128 + Math.cos(a) * r, cy + Math.sin(a) * r); }
+      g.closePath(); g.fill();
+    }
+  } else {
+    const chars = [...text].slice(0, 5), fs = Math.min(110, 420 / chars.length);
+    g.fillStyle = '#1a1a1a'; g.font = `${fs}px ${FONT_BRUSH}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    chars.forEach((ch, i) => g.fillText(ch, 128, 256 + (i - (chars.length - 1) / 2) * fs));
+  }
+  return toTex(c, { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping });
 }

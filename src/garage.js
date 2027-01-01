@@ -4,7 +4,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { buildDecoTruck, setGlowQuality, setLightStreaks } from './truckModel.js';
 import { driveLighting, makeSky } from './env.js';
 import { makeTextPlate } from './textures.js';
-import { HOME_VIEW, PART_VIEWS, fitZoom } from './tryon.js';
+import { PART_VIEWS, partView, homeView, fitZoom } from './tryon.js';
 
 const YAW = 0.5;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -149,7 +149,7 @@ export class Garage {
     this.mode = mode;
     this.camera.zoom = 1;
     this.camera.clearViewOffset();
-    this.area = null; this.focusKey = null; this.flight = null; this.home = null;
+    this.area = null; this.focusKey = null; this.flight = null; this.home = null; this.frameView = null;
     this.lens = { zoom: 1, x: 0, y: 0 };
     this.controls.minDistance = 9;
     this.controls.autoRotate = mode !== 'showcase';
@@ -169,17 +169,29 @@ export class Garage {
       this.home = { pos: from.pos.clone(), target: from.target.clone() };
     }
     this.focusKey = key;
-    const v = key && PART_VIEWS[key];
-    if (v) {
-      const target = new THREE.Vector3(...v.target).applyAxisAngle(UP, YAW);
-      const dir = new THREE.Vector3(...v.dir).normalize().applyAxisAngle(UP, YAW);
-      this.flight = { target, pos: target.clone().addScaledVector(dir, v.dist), t: 0 };
-      this.controls.minDistance = Math.min(9, v.dist * 0.7);
-      this.controls.autoRotate = false;
-    } else {
+    if (key && PART_VIEWS[key]) this._aim(key);
+    else {
       const home = this.home || { pos: HOME_POS, target: HOME_TARGET };
       this.flight = { target: home.target.clone(), pos: home.pos.clone(), t: 0 };
     }
+    this._view();
+  }
+
+  // Aim at where the part sits on this truck (trucks differ in length, cab size and height).
+  _aim(key) {
+    const v = partView(key, this.truck && this.truck.dims);
+    const target = new THREE.Vector3(...v.target).applyAxisAngle(UP, YAW);
+    const dir = new THREE.Vector3(...v.dir).normalize().applyAxisAngle(UP, YAW);
+    this.flight = { target, pos: target.clone().addScaledVector(dir, v.dist), t: 0 };
+    this.controls.minDistance = Math.min(9, v.dist * 0.7);
+    this.controls.autoRotate = false;
+  }
+
+  // Framing used by _frame: the focused part, or the whole truck (a light truck may be enlarged, a trailer shrunk).
+  _view() {
+    const dims = this.truck && this.truck.dims;
+    const part = this.focusKey && partView(this.focusKey, dims);
+    this.frameView = part ? { view: part, max: 1 } : { view: homeView(dims), max: dims ? Math.min(1.8, Math.max(1, 12.2 / dims.length)) : 1 };
   }
 
   _fly(dt) {
@@ -204,8 +216,9 @@ export class Garage {
   // Centre the truck in the uncovered area and shrink it to fit when that area is small.
   _frame(dt) {
     const { w, h } = this.gfx, a = this.area;
-    const view = (this.focusKey && PART_VIEWS[this.focusKey]) || HOME_VIEW;
-    const goal = a ? { zoom: fitZoom(a, w, h, view, this.camera.fov), x: w / 2 - (a.x + a.w / 2) * w, y: h / 2 - (a.y + a.h / 2) * h }
+    if (!this.frameView) this._view();
+    const { view, max } = this.frameView;
+    const goal = a ? { zoom: fitZoom(a, w, h, view, this.camera.fov, max), x: w / 2 - (a.x + a.w / 2) * w, y: h / 2 - (a.y + a.h / 2) * h }
       : { zoom: 1, x: 0, y: 0 };
     const k = 1 - Math.exp(-dt * 8), l = this.lens;
     for (const p of ['zoom', 'x', 'y']) l[p] += (goal[p] - l[p]) * k;
@@ -223,15 +236,13 @@ export class Garage {
 
   _build(cfg, name) {
     if (this.truck) this.truck.dispose();
+    // The builder adds a headliner for showroom trucks so the interior try-on does not see through the cab roof.
     this.truck = buildDecoTruck(cfg, this.assets, { name, showroom: true });
     this.truck.group.rotation.y = YAW;
-    // Headliner so the interior try-on does not see through the cab roof (garage truck only).
-    const roof = new THREE.Mesh(this.assets.geo.plane, this.assets.mat.interior);
-    roof.position.set(0, 3.27, -4.68);
-    roof.scale.set(2.25, 2.0, 1);
-    roof.rotation.x = Math.PI / 2;
-    this.truck.body.add(roof);
     this.scene.add(this.truck.group);
+    // A sample truck can be a different size: keep the focused part and the whole-truck framing on it.
+    if (this.mode === 'garage' && this.focusKey && PART_VIEWS[this.focusKey]) this._aim(this.focusKey);
+    this._view();
   }
 
   update(dt) {
@@ -241,10 +252,11 @@ export class Garage {
       const wide = w / h >= 1.4 && h > 500;
       const angle = 0.24 + Math.sin(this.time * 0.23) * 0.22;
       // Keep the camera in front of the diner, even on a narrow portrait screen.
-      const distance = 18;
+      const dims = this.truck && this.truck.dims;
+      const distance = 18 * (dims ? Math.min(1.35, Math.max(0.72, dims.length / 12.2)) : 1);
       this.camera.zoom = Math.min(1, distance * w / ((wide ? 35 : 20) * h));
       this.camera.position.set(Math.sin(angle) * distance, 3.4, -Math.cos(angle) * distance);
-      this.controls.target.set(0, 2, 0);
+      this.controls.target.set(0, dims ? Math.max(1.3, dims.height * 0.5) : 2, 0);
       this.camera.setViewOffset(w, h, wide ? -w * 0.17 : w * 0.09, wide ? 0 : h * 0.09, w, h);
     }
     if (this.mode === 'garage') { this._fly(dt); this._frame(dt); }

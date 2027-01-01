@@ -31,6 +31,8 @@ export class TruckPhysics {
     this.damage = 0;
     this.cargoHealth = 100;
     this.fuel = 0;
+    // Half length and width of the body for guard-rail contact (set from the built truck; a 12 m truck by default)
+    this.halfLen = 6.0; this.halfW = 1.25;
     this.reset(20, -5.25);
   }
 
@@ -255,7 +257,7 @@ export class TruckPhysics {
     this.cargoStress = cd * fr;
 
     // ---- ガードレール ----
-    const ext = 6.0 * Math.abs(Math.sin(this.psi)) + 1.25 * Math.cos(this.psi);
+    const ext = this.halfLen * Math.abs(Math.sin(this.psi)) + this.halfW * Math.cos(this.psi);
     const lim = RAIL - 0.15;
     this.scrape = Math.max(0, this.scrape - dt * 3);
     this.contactSide = 0;

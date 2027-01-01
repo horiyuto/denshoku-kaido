@@ -2,7 +2,9 @@ import { PARTS, CARGO, STAGES, PERIOD_NAMES, departurePeriod, decoScore, titleFo
 import { yen, fmtClock } from './hud.js';
 import { YEN_PER_BP, formatBP, cargoLamps, SPLITS, SPLIT_BP } from './battle.js';
 import { DEFAULT_RADIO, RADIO_TRACKS } from './radio.js';
-import { tryOnInfo, stepOption, freeArea } from './tryon.js';
+import { tryOnInfo, presetTryOn, stepOption, freeArea } from './tryon.js';
+import { PRESETS, PRESET_FILTERS, presetById } from './presets.js';
+import { CHASSIS, CARGO_TYPES } from './vehicleSpec.js';
 
 const h = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -119,7 +121,7 @@ export class Menus {
   }
 
   // ---- ガレージ ----
-  garage(state, { onPreview, onTry, onHonk, onArea, onBuy, onEquip, onDepart, onMode, onRepair, onSave, onTitle }) {
+  garage(state, { onPreview, onTry, onHonk, onArea, onBuy, onBuySet, onEquip, onDepart, onMode, onRepair, onSave, onTitle }) {
     const s = this._screen('garage');
     const panel = h('div', 'garage-panel', s);
     const head = h('div', 'garage-head', panel);
@@ -132,25 +134,53 @@ export class Menus {
     const info = h('div', 'garage-info', s);
     const classic = state.settings.classic;
     const price = classic ? (v) => formatBP(Math.floor(v / YEN_PER_BP)) : yen;
-    let tab = 0, trial = null;
-    const area = () => onArea(freeArea(innerWidth, innerHeight, (trial ? card : panel).getBoundingClientRect()));
+    // 見本（誌面の実車を手本にした完成車）を先頭に、部品は系統ごとにまとめる
+    const groups = ['見本', ...new Set(PARTS.map((p) => p.group))];
+    const partsOf = (g) => PARTS.filter((p) => p.group === g);
+    let group = groups[0], tab = 0, filter = 'all', trial = null, ptrial = null;
+    const shown = () => PRESETS.filter((PRESET_FILTERS.find((f) => f.key === filter) || PRESET_FILTERS[0]).test);
+    const curPart = () => partsOf(group)[tab];
+    const area = () => onArea(freeArea(innerWidth, innerHeight, (trial || ptrial ? card : panel).getBoundingClientRect()));
+    const spec = (p) => `${CHASSIS[p.cfg.chassis || 0].name}・${CARGO_TYPES[p.cfg.cargo || 0].name}`;
     const rerender = () => {
       const deco = decoScore(state.config);
       head.innerHTML = `<div class="g-title">ガレージ・${classic ? '街道勝負' : '配送'}</div>
         <div class="g-money">${price(state.money)}</div>
         <div class="g-stats">電飾度 <b>${deco}</b>　名声 <b>${state.fame}</b>　称号「${titleFor(state.fame)}」</div>`;
       tabs.innerHTML = '';
-      PARTS.forEach((p, i) => {
-        const t = h('div', 'tab' + (i === tab ? ' on' : ''), tabs, p.name);
-        t.addEventListener('click', () => { tab = i; this.sfx('ui'); rerender(); });
+      const gr = h('div', 'tab-row groups', tabs);
+      groups.forEach((g) => {
+        const t = h('div', 'tab grp' + (g === group ? ' on' : ''), gr, g);
+        t.addEventListener('click', () => { group = g; tab = 0; this.sfx('ui'); rerender(); list.scrollTop = 0; });
       });
+      if (group !== '見本') {
+        const pr = h('div', 'tab-row', tabs);
+        partsOf(group).forEach((p, i) => {
+          const t = h('div', 'tab' + (i === tab ? ' on' : ''), pr, p.name);
+          t.addEventListener('click', () => { tab = i; this.sfx('ui'); rerender(); });
+        });
+      }
       list.innerHTML = '';
+      if (group === '見本') renderPresets();
+      else renderParts();
+      foot.innerHTML = '';
+      if (!classic && state.damage > 0.5) {
+        const cost = Math.round(state.damage) * 8000;
+        const b = this._btn(foot, `修理 ${yen(cost)}（車体 ${Math.round(100 - state.damage)}%）`, () => { onRepair(); rerender(); });
+        if (state.money < cost) b.disabled = true;
+      }
+      this._btn(foot, '保存', () => { onSave(); this.toast('保存しました'); });
+      this._btn(foot, 'タイトルへ', onTitle);
+      this._btn(foot, classic ? '配送モードへ' : '街道勝負へ', onMode);
+      this._btn(foot, classic ? '対戦相手を見る ▶' : '仕事を選ぶ ▶', onDepart, 'primary');
+    };
+    const renderParts = () => {
       h('div', 'g-hint', list, '部品を選ぶと、買う前に愛車に付けて確かめられます（試着は無料）');
-      const part = PARTS[tab];
+      const part = curPart();
       const owned = state.owned[part.key] || [0];
       part.options.forEach((opt, oi) => {
         const isOwned = owned.includes(oi);
-        const eq = state.config[part.key] === oi;
+        const eq = (state.config[part.key] || 0) === oi;
         const row = h('div', 'part' + (eq ? ' equipped' : ''), list);
         h('div', 'p-name', row, esc(opt.name) + (opt.desc ? `<small>${esc(opt.desc)}</small>` : ''));
         h('div', 'p-deco', row, `電飾度 +${opt.deco}` +
@@ -163,16 +193,25 @@ export class Menus {
         row.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') onPreview(part.key, oi); });
         row.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') onPreview(null); });
       });
-      foot.innerHTML = '';
-      if (!classic && state.damage > 0.5) {
-        const cost = Math.round(state.damage) * 8000;
-        const b = this._btn(foot, `修理 ${yen(cost)}（車体 ${Math.round(100 - state.damage)}%）`, () => { onRepair(); rerender(); });
-        if (state.money < cost) b.disabled = true;
+    };
+    const renderPresets = () => {
+      h('div', 'g-hint', list, `誌面の実車を手本にした見本 ${PRESETS.length}台。丸ごと試着して、欲しい部品だけ選んで買えます（試着は無料）`);
+      const fr = h('div', 'p-filters', list);
+      PRESET_FILTERS.forEach((f) => {
+        const c = h('button', 'chip' + (f.key === filter ? ' on' : ''), fr, `${esc(f.name)}<small>${PRESETS.filter(f.test).length}</small>`);
+        c.addEventListener('click', (e) => { e.stopPropagation(); filter = f.key; this.sfx('ui'); rerender(); });
+      });
+      for (const p of shown()) {
+        const t = presetTryOn(state, p.cfg);
+        const row = h('div', 'part preset' + (t.rows.length ? '' : ' equipped'), list);
+        h('div', 'p-name', row, `${esc(p.name)}<small>${esc(p.page)}・${esc(spec(p))}</small>`);
+        h('div', 'p-deco', row, t.rows.length ? `違う部品 ${t.rows.length}点` +
+          (t.price ? `<span class="p-price${t.affordable ? '' : ' short'}">全部で ${price(t.price)}</span>` : '<span class="p-price">買い足しなし</span>') : 'いまの愛車と同じ');
+        const act = h('div', 'p-act', row);
+        if (t.rows.length) this._btn(act, '試着する', () => openPreset(p.id), 'try');
+        else h('span', 'p-tag', act, '装着中');
+        row.addEventListener('click', () => { this.sfx('ui'); if (t.rows.length) openPreset(p.id); });
       }
-      this._btn(foot, '保存', () => { onSave(); this.toast('保存しました'); });
-      this._btn(foot, 'タイトルへ', onTitle);
-      this._btn(foot, classic ? '配送モードへ' : '街道勝負へ', onMode);
-      this._btn(foot, classic ? '対戦相手を見る ▶' : '仕事を選ぶ ▶', onDepart, 'primary');
     };
 
     // ---- 試着（お金もセーブも動かさない） ----
@@ -227,13 +266,14 @@ export class Menus {
       area();
     };
     const openTrial = (oi) => {
-      trial = { key: PARTS[tab].key, oi, compare: false };
+      trial = { key: curPart().key, oi, compare: false };
       panel.hidden = true;
       card.hidden = false;
       showTrial();
     };
     const closeTrial = () => {
       trial = null;
+      ptrial = null;
       onTry(null);
       card.hidden = true;
       panel.hidden = false;
@@ -241,26 +281,102 @@ export class Menus {
       area();
     };
     const step = (dir) => {
-      trial.oi = stepOption(PARTS[tab], trial.oi, dir);
+      trial.oi = stepOption(curPart(), trial.oi, dir);
       trial.compare = false;
       showTrial();
     };
 
-    info.innerHTML = 'ドラッグで回転・ホイールで拡大　部品を選ぶと購入前に試着できます';
+    // ---- 見本の試着：丸ごと着せてから、買う部品だけを選ぶ ----
+    const renderPreset = () => {
+      const all = shown(), i = Math.max(0, all.findIndex((p) => p.id === ptrial.id)), p = presetById(ptrial.id);
+      const t = presetTryOn(state, p.cfg, ptrial.pick);
+      card.innerHTML = '';
+      const top = h('div', 'try-top', card);
+      h('span', 'try-badge' + (ptrial.compare ? ' now' : ''), top, ptrial.compare ? 'いまの愛車を表示中' : '見本を試着中');
+      h('span', 'try-cat', top, `見本　${i + 1} / ${all.length}`);
+      const pick = h('div', 'try-pick', card);
+      this._btn(pick, '◀', () => stepPreset(-1), 'try-step').setAttribute('aria-label', '前の見本');
+      h('div', 'try-name', pick, `${esc(p.name)}<small>${esc(p.page)}を手本に・${esc(spec(p))}</small>`);
+      this._btn(pick, '▶', () => stepPreset(1), 'try-step').setAttribute('aria-label', '次の見本');
+      const facts = h('div', 'try-facts', card);
+      const gain = t.decoGain > 0 ? `<em class="up">＋${t.decoGain}</em>` : t.decoGain < 0 ? `<em class="down">−${-t.decoGain}</em>` : '<em>変化なし</em>';
+      h('div', '', facts, `<span>電飾度</span><b>${t.decoBefore} → ${t.decoAfter}</b>${gain}`);
+      h('div', '', facts, `<span>選んだ部品</span><b>${t.chosen} / ${t.rows.length}点　${price(t.price)}</b>` +
+        (t.affordable ? `<em>購入後 ${price(t.moneyAfter)}</em>` : `<em class="down">あと ${price(t.shortfall)}</em>`));
+      const sel = h('div', 'try-sel', card);
+      this._btn(sel, 'すべて選ぶ', () => { ptrial.pick = new Set(t.rows.map((r) => r.key)); showPreset(); });
+      this._btn(sel, 'すべて外す', () => { ptrial.pick = new Set(); showPreset(); });
+      const rows = h('div', 'try-parts', card);
+      for (const r of t.rows) {
+        const lab = h('label', 'tp' + (r.on ? ' on' : ''), rows);
+        const cb = h('input', '', lab);
+        cb.type = 'checkbox'; cb.checked = r.on;
+        h('span', 'tp-name', lab, `${esc(r.part.name)}<b>${esc(r.option.name)}</b>`);
+        h('span', 'tp-price', lab, r.owned || !r.price ? '購入済み' : price(r.price));
+        cb.addEventListener('change', () => {
+          this.sfx('ui');
+          if (cb.checked) ptrial.pick.add(r.key); else ptrial.pick.delete(r.key);
+          showPreset();
+        });
+      }
+      if (p.miss) h('small', 'try-note', card, `部品で表せていない所：${esc(p.miss)}`);
+      const acts = h('div', 'try-acts', card);
+      const label = t.price ? `選んだ部品を購入して装着（${price(t.price)}）` : '選んだ部品に付け替える';
+      const buy = this._btn(acts, label, () => {
+        const items = t.rows.filter((r) => r.on).map((r) => ({ key: r.key, oi: r.oi }));
+        if (!onBuySet(items)) return;
+        closeTrial();
+        this.toast(`${p.name}の部品${items.length}点を装着しました`);
+      }, 'primary');
+      buy.disabled = !t.chosen || !t.affordable;
+      const cmp = this._btn(acts, ptrial.compare ? '試着の見た目に戻す' : 'いまの愛車と比べる', () => {
+        ptrial.compare = !ptrial.compare;
+        showPreset();
+      });
+      cmp.setAttribute('aria-pressed', String(ptrial.compare));
+      this._btn(acts, '試着をやめる', closeTrial);
+      h('small', 'try-note', card, '試着ではお金を使わず、セーブも変わりません。屋号はあなたの愛車のままです。');
+    };
+    const showPreset = () => {
+      const p = presetById(ptrial.id);
+      onTry({ preset: p.id, compare: ptrial.compare, config: presetTryOn(state, p.cfg, ptrial.pick).config });
+      renderPreset();
+      area();
+    };
+    const openPreset = (id) => {
+      const p = presetById(id);
+      ptrial = { id, pick: new Set(presetTryOn(state, p.cfg).rows.map((r) => r.key)), compare: false };
+      panel.hidden = true;
+      card.hidden = false;
+      card.scrollTop = 0;
+      showPreset();
+    };
+    const stepPreset = (dir) => {
+      const all = shown(), i = all.findIndex((p) => p.id === ptrial.id);
+      const next = all[(i + dir + all.length) % all.length];
+      ptrial = { id: next.id, pick: new Set(presetTryOn(state, next.cfg).rows.map((r) => r.key)), compare: false };
+      card.scrollTop = 0;
+      showPreset();
+    };
+
+    info.innerHTML = 'ドラッグで回転・ホイールで拡大　見本や部品を選ぶと購入前に試着できます';
     rerender();
     area();
     window.addEventListener('resize', area);
     this._off = () => window.removeEventListener('resize', area);
     this.refreshGarage = rerender;
     this._onKey((e) => {
-      if (trial) {
-        if (e.key === 'ArrowRight') step(1);
-        if (e.key === 'ArrowLeft') step(-1);
+      if (trial || ptrial) {
+        const mv = trial ? step : stepPreset;
+        if (e.key === 'ArrowRight') mv(1);
+        if (e.key === 'ArrowLeft') mv(-1);
         if (e.key === 'Escape') closeTrial();
         return;
       }
-      if (e.key === 'ArrowRight') { tab = (tab + 1) % PARTS.length; rerender(); }
-      if (e.key === 'ArrowLeft') { tab = (tab + PARTS.length - 1) % PARTS.length; rerender(); }
+      if (group === '見本') return;
+      const n = partsOf(group).length;
+      if (e.key === 'ArrowRight') { tab = (tab + 1) % n; rerender(); }
+      if (e.key === 'ArrowLeft') { tab = (tab + n - 1) % n; rerender(); }
     });
   }
 
@@ -289,7 +405,8 @@ export class Menus {
     });
     const foot = h('div', 'jobs-foot', s);
     this._btn(foot, '◀ ガレージへ戻る', onBack);
-    if (state.rivalDef) h('div', 'jobs-rival', s, `今回の相手：<b>${esc(state.rivalDef.name)}</b>（${esc(state.rivalDef.truck)}）`);
+    if (state.rivalDef) h('div', 'jobs-rival', s, `今回の相手：<b>${esc(state.rivalDef.name)}</b>（${esc(state.rivalDef.truck)}）` +
+      (state.rivalDef.preset ? `<small>車は${esc(state.rivalDef.preset.name)}（${esc(state.rivalDef.preset.page)}を手本）</small>` : ''));
   }
 
   // ---- 対戦前 ----
@@ -298,7 +415,8 @@ export class Menus {
     const box = h('div', 'result-box', s);
     h('h2', '', box, `${esc(stage.road)}　街道勝負`);
     h('div', 'r-time', box, `${esc(stage.from)} → ${esc(stage.to)}　${departure(stage)}`);
-    h('div', 'r-rival win', box, `対戦相手　<b>${esc(rival.name)}「${esc(rival.truck)}」</b>`);
+    h('div', 'r-rival win', box, `対戦相手　<b>${esc(rival.name)}「${esc(rival.truck)}」</b>` +
+      (rival.preset ? `<small class="r-preset">車：${esc(rival.preset.name)}（${esc(rival.preset.page)}を手本）</small>` : ''));
     h('div', '', box, '先にゴールした方が勝ち。ライバルの真後ろにつくと加速が伸びます。');
     h('div', '', box, '積荷は5灯。消灯1つにつき −200 BP、全損するとその場で敗北。');
     h('div', '', box, `中間点は${SPLITS.length}か所。先に通過するたび、勝利時に＋${formatBP(SPLIT_BP)}。`);

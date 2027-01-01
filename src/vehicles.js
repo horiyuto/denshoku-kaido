@@ -461,7 +461,8 @@ export class Traffic {
   _collide(player, rival, events) {
     const ph = player.phys;
     const ps = Math.abs(Math.sin(player.psi)), pc = Math.abs(Math.cos(player.psi));
-    const phl = player.len / 2 * pc + 1.25 * ps, phw = 1.25 * pc + player.len / 2 * ps;
+    const hw = player.halfW || 1.25;
+    const phl = player.len / 2 * pc + hw * ps, phw = hw * pc + player.len / 2 * ps;
     const bodies = rival ? [...this.cars, rival] : this.cars;
     for (const c of bodies) {
       const ds = c.s - player.s;
@@ -542,7 +543,8 @@ export class Rival {
     this.model.group.rotation.order = 'YXZ';
     scene.add(this.model.group);
     this.s = startS; this.d = d; this.target = d; this.ddot = 0;
-    this.v = 0; this.len = 12; this.wid = 2.49; this.mass = 20000; this.dir = 1;
+    // Size from the sample truck it drives (light truck to tractor-trailer); mass only for collisions
+    this.v = 0; this.len = this.model.length; this.wid = this.model.halfW * 2; this.mass = Math.round(20000 * Math.min(1.25, Math.max(0.35, this.model.length / 12.2))); this.dir = 1;
     this.finished = false; this.finishTime = null;
     this.ahead = false; this.cbT = 4; this.hornT = 0; this.laneT = 0;
     this.go = false; this.brake = 0; this.roll = 0; this.o = {};
