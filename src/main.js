@@ -12,6 +12,7 @@ import { ZONE_DEF } from './road.js';
 import { yen } from './hud.js';
 import { BATTLES, battleAward, cargoLamps, YEN_PER_BP, formatBP } from './battle.js';
 import { DEFAULT_RADIO, RADIO_TRACKS, nextRadio, radioChoice } from './radio.js';
+import { presetById, presetConfig, rivalWithPreset } from './presets.js';
 
 const SAVE_KEY = 'dekotora-save-v1';
 const VOLUMES = [0.8, 1, 0, 0.2, 0.4, 0.6];
@@ -114,7 +115,8 @@ class Game {
     this.endDrive();
     this.mode = 'menu';
     this.garage.setMode('showcase');
-    this.garage.show(this.saved ? this.saved.config : { ...DEFAULT_CONFIG, andon: 2, markers: 3, bumper: 3, visor: 2, boxArt: 1, chrome: 1, rear: 2, mudflap: 1, interior: 1, sideBumper: 2, torii: 2, stack: 2, paint: 6 }, this.saved ? this.saved.name : '北斗丸');
+    // Without a save the title shows the cover-model sample truck.
+    this.garage.show(this.saved ? this.saved.config : presetConfig(presetById('cover')), this.saved ? this.saved.name : '北斗丸');
     const sv = this.saved;
     this.menus.title({
       hasSave: !!sv,
@@ -152,7 +154,7 @@ class Game {
     this.garage.setMode('garage');
     this.garage.show(st.config, st.name);
     let trial = null;
-    const look = () => (trial && !trial.compare ? { ...st.config, [trial.key]: trial.oi } : st.config);
+    const look = () => (trial && !trial.compare ? trial.config || { ...st.config, [trial.key]: trial.oi } : st.config);
     this.menus.garage(st, {
       onPreview: (key, oi) => {
         if (trial) return;
@@ -162,7 +164,7 @@ class Game {
       onTry: (t) => {
         trial = t;
         this.garage.show(look(), st.name);
-        this.garage.focus(t ? t.key : null);
+        this.garage.focus(t && t.key ? t.key : null);
       },
       onHonk: (level) => this.audio.honk(level),
       onArea: (area) => this.garage.setArea(area),
@@ -173,6 +175,21 @@ class Game {
         (st.owned[key] ||= [0]).push(oi);
         st.config[key] = oi;
         this.audio.event({ type: 'money' });
+        this.garage.show(st.config, st.name);
+        this.save();
+        return true;
+      },
+      // 見本から選んだ部品をまとめて買って装着する（持っている部品は付け替えるだけ）
+      onBuySet: (items) => {
+        const cost = items.reduce((a, { key, oi }) => a + ((st.owned[key] || [0]).includes(oi) ? 0 : PARTS.find((p) => p.key === key).options[oi].price), 0);
+        if (!items.length || st.money < cost) return false;
+        st.money -= cost;
+        for (const { key, oi } of items) {
+          const own = (st.owned[key] ||= [0]);
+          if (!own.includes(oi)) own.push(oi);
+          st.config[key] = oi;
+        }
+        if (cost) this.audio.event({ type: 'money' });
         this.garage.show(st.config, st.name);
         this.save();
         return true;
@@ -209,8 +226,11 @@ class Game {
   jobs() {
     this.mode = 'menu';
     const st = this.state, stage = STAGES[st.stage];
+    const rival = this.rivalDef(stage);
     this.garage.setMode('title');
-    this.menus.jobs(st.stage, this.offers(), { ...st, rivalDef: stage.rival != null ? RIVALS[stage.rival] : null }, {
+    // 今回の相手の車（本番・再戦と同じ見本）をガレージに出して紹介する
+    if (rival) this.garage.show(rival.config, rival.andonText);
+    this.menus.jobs(st.stage, this.offers(), { ...st, rivalDef: rival }, {
       onPick: (o) => this.startDrive(o),
       onBack: () => this.garageScreen(),
     });
@@ -219,8 +239,15 @@ class Game {
   challenge() {
     const stage = this.currentStage();
     this.mode = 'menu';
+    const rival = this.rivalDef(stage);
     this.garage.setMode('title');
-    this.menus.challenge(stage, RIVALS[stage.rival], this.state.splitBests[this.state.stage], () => this.startDrive({ classic: true }), () => this.garageScreen());
+    this.garage.show(rival.config, rival.andonText);
+    this.menus.challenge(stage, rival, this.state.splitBests[this.state.stage], () => this.startDrive({ classic: true }), () => this.garageScreen());
+  }
+
+  // The rival of this stage with the sample truck for the current lap (same for intro, race and rematch).
+  rivalDef(stage) {
+    return stage.rival != null ? rivalWithPreset(RIVALS[stage.rival], stage.rival, this.state.lap || 1) : null;
   }
 
   startDrive(offer) {
@@ -230,7 +257,7 @@ class Game {
     const st = this.state, stage = this.currentStage(), cargo = stage.classic ? { name: '配送荷', mass: 4000 } : CARGO[offer.cargo];
     this.drive = new Drive({
       gfx: this.gfx, assets: this.assets, audio: this.audio, hud: this.hud, state: st,
-      stage, cargo, deadline: offer.deadline,
+      stage, cargo, deadline: offer.deadline, rival: this.rivalDef(stage),
       onFinish: (raw) => this.finish(raw),
     });
     this.hud.onCB = () => this.audio.event({ type: 'cb' });

@@ -27,7 +27,7 @@ const LANE_NAMES = ['走行車線', '追越車線', '⚠ 対向車線', '⚠ 対
 
 // 1区間ぶんの走行セッション
 export class Drive {
-  constructor({ gfx, assets, audio, hud, state, stage, cargo, deadline, onFinish }) {
+  constructor({ gfx, assets, audio, hud, state, stage, cargo, deadline, rival, onFinish }) {
     this.gfx = gfx; this.assets = assets; this.audio = audio; this.hud = hud;
     this.state = state; this.stage = stage; this.cargo = cargo; this.onFinish = onFinish;
     this.classic = !!stage.classic;
@@ -57,9 +57,13 @@ export class Drive {
     if (!this.classic) this.phys.damage = state.damage || 0;
     this.truck = buildDecoTruck(state.config, assets, { name: state.name, spot: true, plate: '88-01' });
     this.truck.group.rotation.order = 'YXZ';
+    // Body size for rail contact (trucks now range from a light truck to a tractor-trailer)
+    this.phys.halfLen = Math.max(1.8, this.truck.halfLen - 0.1); this.phys.halfW = this.truck.halfW;
     scene.add(this.truck.group);
     this.traffic = new Traffic(this.road, assets, scene, stage.seed);
-    this.rival = stage.rival != null ? new Rival(RIVALS[stage.rival], this.road, assets, scene, this.classic ? 60 : 20, LANE.pass) : null;
+    // The rival arrives with the sample truck chosen for this lap (main.js passes the same one shown before the race)
+    const rivalDef = stage.rival != null ? rival || RIVALS[stage.rival] : null;
+    this.rival = rivalDef ? new Rival(rivalDef, this.road, assets, scene, this.classic ? 60 : 20, LANE.pass) : null;
     this.lamps = new LampLights(scene, 6);
     this.rain = wet ? new Rain(scene) : null;
     this.sparks = new Sparks(scene, assets.tex.glow);
@@ -111,7 +115,7 @@ export class Drive {
     }
     this.raceLeft = 30 + Math.ceil(this.road.length / 20);
 
-    this.player = { s: 0, d: 0, psi: 0, len: 12, v: 0, vs: 0, phys: this.phys };
+    this.player = { s: 0, d: 0, psi: 0, len: this.truck.length, halfW: this.truck.halfW, v: 0, vs: 0, phys: this.phys };
     this._syncPlayer();
     this._placeTruck(0);
     this._updateCamera(0, true);
@@ -340,7 +344,7 @@ export class Drive {
     if (this.rival) this.rival.render(dt, this.time);
     this.sparks.update(dt);
     if (p.scrape > 0.6 && p.contactSide && Math.abs(p.v) > 3) {
-      this.road.point(p.s, p.d + p.contactSide * 1.25, 0.45, _v);
+      this.road.point(p.s, p.d + p.contactSide * this.truck.halfW, 0.45, _v);
       this.sparks.emit(_v, _v2.copy(this.vel).multiplyScalar(0.6), 2, 3);
     }
 
@@ -440,7 +444,7 @@ export class Drive {
       case 'impact': {
         A.event(e);
         this.shake = Math.min(1.4, this.shake + 0.15 + e.strength * 0.07);
-        if (e.kind === 'rail') this.road.point(p.s, p.d + e.side * 1.25, 0.5, _v);
+        if (e.kind === 'rail') this.road.point(p.s, p.d + e.side * this.truck.halfW, 0.5, _v);
         else this.road.point(e.s, e.d, 0.9, _v);
         const n = Math.round(clamp(6 + e.strength * 4, 6, 60));
         this.sparks.emit(_v, _v2.copy(this.vel).multiplyScalar(0.5), n, 4 + e.strength * 0.4, e.kind === 'rail' ? 'spark' : 'glass');
@@ -482,7 +486,7 @@ export class Drive {
     if (p.rolled) {
       const t = p.rollAnim, ease = t * t * (3 - 2 * t);
       const th = p.rollDir * ease * Math.PI * 0.5;
-      const px = -p.rollDir * 1.25;
+      const px = -p.rollDir * this.truck.halfW;
       body.position.set(px - px * Math.cos(th), -px * Math.sin(th), 0);
       body.rotation.set(0, 0, th);
     } else {
@@ -511,6 +515,8 @@ export class Drive {
     this.truck.group.updateMatrixWorld(true);
     const k = snap ? 1 : 1 - Math.exp(-dt * 2.6);
     this.camYaw = snap ? heading : angLerp(this.camYaw, heading, k);
+    // Follow cameras keep the same view of the tail whatever the truck length (reference: 12 m)
+    const tail = this.truck.halfLen - 6.1;
 
     switch (this.camMode) {
       case 'overhead': {
@@ -523,7 +529,7 @@ export class Drive {
         const laneMiddle = (LANE.travel + LANE.pass) / 2;
         const followD = this.classic ? lerp(laneMiddle, p.d, 0.55) : p.d;
         this.camD = snap ? followD : lerp(this.camD, followD, 1 - Math.exp(-dt * 5));
-        this.road.point(p.s - lerp(17, 23, open), this.camD, lerp(5.25, 19, open), cam.position);
+        this.road.point(p.s - lerp(17, 23, open) - tail * 0.8, this.camD, lerp(5.25, 19, open), cam.position);
         this.road.point(p.s + lerp(6, 12, open), this.camD, 1.0, _v);
         cam.up.set(0, 1, 0);
         cam.lookAt(_v);
@@ -533,7 +539,7 @@ export class Drive {
       case 'chase': {
         let yaw = this.camYaw;
         if (this.countdown > 0) yaw += (this.countdown / 3.6) ** 1.6 * Math.PI * 0.85;
-        const dist = 15 + Math.abs(p.v) * 0.06, hgt = 5.0 + Math.abs(p.v) * 0.02;
+        const dist = Math.max(9, 15 + tail * 1.1) + Math.abs(p.v) * 0.06, hgt = 5.0 + Math.abs(p.v) * 0.02;
         _v.set(this.tpos.x - Math.sin(yaw) * dist, this.tpos.y + hgt, this.tpos.z + Math.cos(yaw) * dist);
         const gy = this.road.point(Math.max(0, p.s - dist * Math.cos(yaw - o.th)), p.d, 0, _v2).y + 1.4;
         if (_v.y < gy) _v.y = gy;
@@ -547,7 +553,7 @@ export class Drive {
       }
       case 'cab': case 'bumper': {
         const cab = this.camMode === 'cab';
-        if (cab) _v.set(0.6, 2.64, -4.62); else _v.set(0, 1.22, this.truck.front - 0.25);
+        _v.fromArray(cab ? this.truck.eyes.cab : this.truck.eyes.bumper);
         cam.position.copy(_v).applyMatrix4(body.matrixWorld);
         body.getWorldQuaternion(_q);
         const ly = cab ? clamp(-p.delta * 1.3, -0.5, 0.5) : 0;
@@ -589,7 +595,7 @@ export class Drive {
 
     // バックモニター
     if (this.mirrorOn) {
-      _v.set(0, 4.35, 6.25).applyMatrix4(body.matrixWorld);
+      _v.fromArray(this.truck.eyes.back).applyMatrix4(body.matrixWorld);
       this.mirrorCam.position.copy(_v);
       body.getWorldQuaternion(_q);
       _qy.setFromAxisAngle(Y, Math.PI);

@@ -18,6 +18,64 @@ export const wsZ = (y) => WS.z0 + ((WS.z1 - WS.z0) * (y - WS.y0)) / (WS.y1 - WS.
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
+// ---- キャブの型（標準・ハイルーフ・欧州・欧州ハイルーフ・昭和）：窓と屋根の形、絞り、窓下の線の高さ ----
+// ws はフロントガラス [下端z, 下端y, 上端z, 上端y]、roofF は屋根の平らな部分の前端、crown は屋根の前の丸みの制御点
+const cabType = (o) => {
+  const c = { hw: CAB.hw, uw: CAB.uw, front: CAB.front, back: CAB.back, bottom: CAB.bottom, ...o };
+  c.uy0 = c.belt - 0.1;
+  c.tilt = Math.atan((c.uw * c.tk) / (c.top - c.uy0));
+  c.rake = Math.atan((c.ws[2] - c.ws[0]) / (c.ws[3] - c.ws[1]));
+  return c;
+};
+export const CAB_TYPES = [
+  cabType({ name: '標準', belt: 2.18, ws: [-5.93, 2.18, -5.8, 3.18], top: 3.4, roofF: -5.56, crown: [-5.785, 3.38], tk: 0.06, face: 'jp' }),
+  cabType({ name: 'ハイルーフ', belt: 2.18, ws: [-5.93, 2.18, -5.8, 3.18], top: 3.96, roofF: -5.3, crown: [-5.84, 3.93], tk: 0.07, face: 'jp', high: true }),
+  cabType({ name: '欧州', belt: 2.3, ws: [-5.935, 2.3, -5.875, 3.32], top: 3.64, roofF: -5.68, crown: [-5.87, 3.62], tk: 0.025, uw: 1.225, face: 'eu' }),
+  cabType({ name: '欧州ハイルーフ', belt: 2.3, ws: [-5.935, 2.3, -5.875, 3.32], top: 4.04, roofF: -5.58, crown: [-5.88, 4.02], tk: 0.03, uw: 1.225, face: 'eu', high: true }),
+  cabType({ name: '昭和', belt: 2.14, ws: [-5.93, 2.16, -5.88, 3.0], top: 3.2, roofF: -5.64, crown: [-5.9, 3.19], tk: 0.035, uw: 1.225, face: 'jp', showa: true }),
+];
+export const cabXv = (c, y) => (y < c.belt ? c.hw : c.uw * (1 - (c.tk * Math.max(0, y - c.uy0)) / (c.top - c.uy0)));
+// キャブの型に合わせた側面・フロントガラス面への配置
+export function cabSideMtxV(c, s, y, z, sx, sy, sz, off = 0, plane = false) {
+  const t = y >= c.belt ? c.tilt : 0;
+  _e.set(0, plane ? (s * PI) / 2 : 0, s * t, 'ZYX');
+  _q.setFromEuler(_e);
+  return new THREE.Matrix4().compose(_a.set(s * (cabXv(c, y) + off * Math.cos(t)), y + off * Math.sin(t), z), _q, _s.set(sx, sy, sz));
+}
+export const wsZv = (c, y) => c.ws[0] + ((c.ws[2] - c.ws[0]) * (y - c.ws[1])) / (c.ws[3] - c.ws[1]);
+export function wsMtxV(c, x, y, sx, sy, sz, off = 0, rz = 0) {
+  _e.set(c.rake, PI, rz, 'XYZ');
+  _q.setFromEuler(_e);
+  return new THREE.Matrix4().compose(_a.set(x, y + off * Math.sin(c.rake), wsZv(c, y) - off * Math.cos(c.rake)), _q, _s.set(sx, sy, sz));
+}
+// キャブの殻（下半分・上半分・前輪まわりのスカート）を型ごとに作って共有する
+export function cabShellGeo(G, ti) {
+  const key = 'cabShell' + ti;
+  if (G[key]) return G[key];
+  const c = CAB_TYPES[ti];
+  const lo = new THREE.Shape();
+  lo.moveTo(c.front, c.bottom); lo.lineTo(c.back, c.bottom); lo.lineTo(c.back, c.belt); lo.lineTo(c.front, c.belt); lo.closePath();
+  const lower = dropFaces(softNormals(extrudeX(lo, 2 * c.hw, 0.07, 3), 0.8), (ys) => ys.every((y) => y > c.belt - 1e-4));
+  const [z0, y0, z1, y1] = c.ws;
+  const up = new THREE.Shape();
+  up.moveTo(z0, c.uy0);
+  up.lineTo(c.back, c.uy0);
+  up.lineTo(c.back, c.top - 0.12);
+  up.quadraticCurveTo(c.back, c.top, c.back - 0.12, c.top);
+  up.lineTo(c.roofF, c.top - 0.02);
+  up.quadraticCurveTo(c.crown[0], c.crown[1], z1, y1);
+  up.lineTo(z0, y0);
+  up.closePath();
+  const cu = extrudeX(up, 2 * c.uw, 0.08, 3, 7);
+  const p = cu.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    p.setX(i, p.getX(i) * (1 - (c.tk * Math.max(0, y - c.uy0)) / (c.top - c.uy0)));
+  }
+  const upper = softNormals(cu, 0.8);
+  return (G[key] = { c, lower, upper });
+}
+
 // 2点を結ぶ丸棒（半径0.5・高さ1の円柱を伸ばす）
 export function rodMtx(a, b, r) {
   _a.set(a[0], a[1], a[2]);
@@ -214,7 +272,7 @@ export function mirrorX(geo) {
 }
 
 // 円弧の帯（フェンダーの殻）：中心 (cz, cy)、半径 r0..r1、角度 a0..a1（度、z 軸から y 軸へ）
-function arcBand(cz, cy, r0, r1, a0, a1) {
+export function arcBand(cz, cy, r0, r1, a0, a1) {
   const sh = new THREE.Shape();
   sh.moveTo(cz + r1 * Math.cos(a1 * D), cy + r1 * Math.sin(a1 * D));
   sh.absarc(cz, cy, r1, a1 * D, a0 * D, true);
@@ -225,7 +283,7 @@ function arcBand(cz, cy, r0, r1, a0, a1) {
 }
 
 // 後二軸を包む平らな天板のフェンダー
-function tandemFender(zA, zB, r0, r1, cy) {
+export function tandemFender(zA, zB, r0, r1, cy) {
   const sh = new THREE.Shape();
   const a0 = 160 * D, a1 = 22 * D;
   sh.moveTo(zA + r1 * Math.cos(a0), cy + r1 * Math.sin(a0));
@@ -240,7 +298,7 @@ function tandemFender(zA, zB, r0, r1, cy) {
   return sh;
 }
 
-const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), seg);
+export const lathe = (pts, seg) => new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), seg);
 
 // 条件に合う三角形を取り除く（車内から見える内側の面など）
 export function dropFaces(geo, pred) {

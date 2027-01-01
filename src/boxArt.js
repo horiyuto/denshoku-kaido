@@ -378,6 +378,106 @@ function brushName(g, text, x, y, size, vertical) {
   g.restore();
 }
 
+const PEONY = lut(['#070106', '#1c0410', '#3e0a1e', '#701432', '#ac2c4e', '#e0607a', '#ffb0bc', '#fff2f2']);
+const LEAF = lut(['#020402', '#061008', '#0c2010', '#1a3a18', '#3a5a22', '#7a7a30', '#c8b05a', '#f6e8b8']);
+const SURF = lut(['#01030a', '#041028', '#0a1e48', '#123676', '#2658a4', '#5a92cc', '#bfe2f4', '#ffffff']);
+
+// 牡丹：外の花弁ほど暗く、芯へ向かって明るい椀形の花弁を重ねる
+function peony(g, r, x, y, R, lx, ly) {
+  const glow = g.createRadialGradient(x, y, R * 0.2, x, y, R * 1.5);
+  glow.addColorStop(0, 'rgba(255,140,160,0.35)'); glow.addColorStop(1, 'rgba(60,0,20,0)');
+  g.globalAlpha = 1; g.fillStyle = glow; g.fillRect(x - R * 1.5, y - R * 1.5, R * 3, R * 3);
+  const la = Math.atan2(ly - y, lx - x);
+  for (let ring = 0; ring < 5; ring++) {
+    const rr = R * (1 - ring * 0.18), n = 9 - ring;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * PI * 2 + ring * 0.5 + r() * 0.2;
+      const px = x + Math.cos(a) * rr * 0.45, py = y + Math.sin(a) * rr * 0.36;
+      const lit = clamp01(0.5 + 0.5 * Math.cos(a - la));
+      g.save(); g.translate(px, py); g.rotate(a + PI / 2);
+      const pw = rr * 0.62, ph = rr * 0.72;
+      const grd = g.createLinearGradient(0, -ph / 2, 0, ph / 2);
+      grd.addColorStop(0, PEONY(0.42 + ring * 0.1 + lit * 0.3)); grd.addColorStop(1, PEONY(0.12 + ring * 0.08));
+      g.globalAlpha = 0.95; g.fillStyle = grd;
+      g.beginPath(); g.moveTo(-pw / 2, ph / 2);
+      g.bezierCurveTo(-pw * 0.7, -ph * 0.1, -pw * 0.3, -ph * 0.55, 0, -ph * 0.42);
+      g.bezierCurveTo(pw * 0.3, -ph * 0.6, pw * 0.7, -ph * 0.1, pw / 2, ph / 2);
+      g.closePath(); g.fill();
+      g.globalAlpha = 0.75; g.strokeStyle = PEONY(0.7 + lit * 0.3); g.lineWidth = 2;
+      g.beginPath(); g.moveTo(-pw * 0.45, -ph * 0.05);
+      g.bezierCurveTo(-pw * 0.3, -ph * 0.45, pw * 0.3, -ph * 0.5, pw * 0.45, -ph * 0.05); g.stroke();
+      g.restore();
+    }
+  }
+  spray(g, r, { cx: x, cy: y - R * 0.05, rx: R * 0.22, ry: R * 0.18, n: 90, pal: GOLD, t: [0.75, 1], s: [1.5, 4] });
+}
+// 葉：金の縁を持つ深緑の葉
+function leaf(g, r, x, y, ang, len) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  const w = len * 0.34;
+  g.globalAlpha = 0.95; g.fillStyle = LEAF(0.2 + r() * 0.1);
+  g.beginPath(); g.moveTo(0, 0);
+  g.bezierCurveTo(len * 0.3, -w, len * 0.75, -w * 0.8, len, 0);
+  g.bezierCurveTo(len * 0.75, w * 0.8, len * 0.3, w, 0, 0); g.fill();
+  g.globalAlpha = 0.8; g.strokeStyle = LEAF(0.72); g.lineWidth = 2.5;
+  g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, -w * 0.15, len, 0); g.stroke();
+  for (let i = 1; i < 5; i++) {
+    const t = i / 5;
+    stroke(g, len * t + len * 0.06, -w * 0.3, -0.6, len * 0.22, 1.5, LEAF(0.6), 0.55);
+    stroke(g, len * t + len * 0.06, w * 0.3, 0.6, len * 0.22, 1.5, LEAF(0.5), 0.45);
+  }
+  g.restore();
+}
+// 蝶：金茶の翅に黒い脈と白金の斑
+function butterfly(g, r, x, y, s, ang) {
+  g.save(); g.translate(x, y); g.rotate(ang);
+  for (const m of [-1, 1]) {
+    for (const [wx, wy, ww, wh, t] of [[0.55, -0.35, 0.75, 0.7, 0.72], [0.42, 0.35, 0.5, 0.48, 0.6]]) {
+      const grd = g.createRadialGradient(m * wx * s * 0.5, wy * s * 0.5, s * 0.05, m * wx * s, wy * s, ww * s);
+      grd.addColorStop(0, GOLD(t + 0.25)); grd.addColorStop(0.7, GOLD(t)); grd.addColorStop(1, GOLD(0.12));
+      g.globalAlpha = 0.96; g.fillStyle = grd;
+      g.beginPath(); g.ellipse(m * wx * s, wy * s, ww * s, wh * s, m * (wy < 0 ? -0.5 : 0.4), 0, PI * 2); g.fill();
+      g.globalAlpha = 0.6; g.strokeStyle = '#140802'; g.lineWidth = Math.max(1.2, s * 0.03);
+      for (let v = 0; v < 4; v++) { g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(m * wx * s * 0.8, wy * s * (0.3 + v * 0.25), m * (wx + ww * 0.8) * s, (wy + (v - 1.5) * wh * 0.4) * s); g.stroke(); }
+      for (let v = 0; v < 3; v++) { g.globalAlpha = 0.85; g.fillStyle = GOLD(0.95); g.beginPath(); g.arc(m * (wx + ww * 0.55) * s, (wy + (v - 1) * wh * 0.45) * s, s * 0.06, 0, PI * 2); g.fill(); }
+    }
+  }
+  g.globalAlpha = 1; g.fillStyle = '#1a0c04'; g.beginPath(); g.ellipse(0, 0, s * 0.07, s * 0.42, 0, 0, PI * 2); g.fill();
+  g.strokeStyle = GOLD(0.7); g.lineWidth = 2;
+  for (const m of [-1, 1]) { g.beginPath(); g.moveTo(0, -s * 0.38); g.quadraticCurveTo(m * s * 0.15, -s * 0.7, m * s * 0.3, -s * 0.78); g.stroke(); }
+  g.restore();
+}
+
+// 牡丹と蝶：暗い葡萄色の地に大輪の牡丹、金茶の蝶が舞う
+function peonyScene(g, r, w, h, flip) {
+  const fx = (x) => (flip ? w - x : x);
+  backdrop(g, r, w, h, PEONY, { gx: fx(w * 0.33), gy: h * 0.45, gr: h * 0.3, n: Math.round(w * 0.6), hi: 0.45, lo: 0.03, horizon: 0.1 });
+  const lx = fx(w * 0.8), ly = h * 0.1;
+  for (let k = 0; k < 11; k++) leaf(g, r, fx(w * (0.08 + r() * 0.62)), h * (0.35 + r() * 0.6), (flip ? PI : 0) + (r() - 0.5) * 2.4, h * (0.22 + r() * 0.14));
+  peony(g, r, fx(w * 0.33), h * 0.5, h * 0.36, lx, ly);
+  peony(g, r, fx(w * 0.12), h * 0.82, h * 0.24, lx, ly);
+  peony(g, r, fx(w * 0.58), h * 0.78, h * 0.26, lx, ly);
+  for (let k = 0; k < 6; k++) leaf(g, r, fx(w * (0.2 + r() * 0.5)), h * (0.7 + r() * 0.3), (flip ? PI : 0) + (r() - 0.5) * 1.6, h * 0.18);
+  butterfly(g, r, fx(w * 0.74), h * 0.3, h * 0.22, (flip ? 0.3 : -0.3));
+  butterfly(g, r, fx(w * 0.86), h * 0.62, h * 0.13, (flip ? -0.5 : 0.5));
+  spray(g, r, { cx: fx(w * 0.72), cy: h * 0.4, rx: w * 0.22, ry: h * 0.35, n: Math.round(w * 0.3), pal: GOLD, t: [0.7, 1], s: [0.8, 3] });
+}
+
+// 白波：紺青の地に砕ける白波が幾重にも寄せる
+function surfScene(g, r, w, h, flip, big) {
+  const fx = (x) => (flip ? w - x : x), dir = flip ? -1 : 1;
+  backdrop(g, r, w, h, SURF, { gx: fx(w * 0.82), gy: h * 0.2, gr: h * 0.16, n: Math.round(w * 0.6), hi: 0.6, lo: 0.05, horizon: 0.35 });
+  disc(g, r, fx(w * 0.82), h * 0.2, h * 0.13, GOLD, 30);
+  for (let k = 0; k < 7; k++) {
+    const y = h * (0.52 + k * 0.08);
+    field(g, r, { box: [0, y - h * 0.05, w, y + h * 0.05], n: Math.round(w * 0.12), angle: () => (r() - 0.5) * 0.15, light: () => 0.25 + r() * 0.35, pal: SURF, w: [3, 9], len: [40, 120], a: [0.4, 0.8] });
+  }
+  bigWave(g, r, { cx: fx(w * 0.36), cy: h * 0.56, R: h * (big ? 0.46 : 0.4), dir, pal: SURF, light: -PI / 4 });
+  bigWave(g, r, { cx: fx(w * 0.74), cy: h * 0.86, R: h * 0.22, dir, n: 900, pal: SURF });
+  bigWave(g, r, { cx: fx(w * 0.08), cy: h * 0.9, R: h * 0.16, dir, n: 600, pal: SURF });
+  spray(g, r, { cx: fx(w * 0.5), cy: h * 0.32, rx: w * 0.3, ry: h * 0.2, n: Math.round(w * 0.4), pal: SURF, t: [0.82, 1], s: [0.8, 3.5] });
+}
+
 // 仕上げ：周辺を沈め、ニスのつやと箱のリブの陰を入れる
 function finish(g, r, w, h, ribStep) {
   g.globalAlpha = 1;
@@ -453,6 +553,10 @@ function paintSide(g, kind, name, side) {
       });
       petals(g, r, { n: 1000, x0: 0, x1: W, y0: 80, y1: H - 40, streams: 4, dir: -1 });
     }
+  } else if (kind === 5) {
+    peonyScene(g, r, W, H, !R1);
+  } else if (kind === 6) {
+    surfScene(g, r, W, H, !R1, true);
   } else {
     backdrop(g, r, W, H, FIRE, { gx: R1 ? 650 : 1200, gy: 300, gr: 150, n: 1300, hi: 0.4, lo: 0.02, horizon: 0.12 });
     if (R1) {
@@ -491,6 +595,12 @@ function paintRear(g, kind, name) {
     blossoms(g, r, tips, { size: 0.75, lx: half, ly: 240 });
     petals(g, r, { n: 300, x0: 0, x1: S, y0: 60, y1: S - 60, streams: 3 });
     brushName(g, name, half, 420, 84, false);
+  } else if (kind === 5) {
+    peonyScene(g, r, S, S, false);
+    brushName(g, name, half, 80, 80, false);
+  } else if (kind === 6) {
+    surfScene(g, r, S, S, false, false);
+    brushName(g, name, half, 84, 80, false);
   } else {
     backdrop(g, r, S, S, FIRE, { gx: half, gy: 300, gr: 80, n: 500, hi: 0.4, lo: 0.02 });
     for (let k = 0; k < 14; k++) flame(g, r, r() * S, S + 20, -PI / 2 + (r() - 0.5) * 0.4, 170 + r() * 160, 50 + r() * 30, 1.3);
