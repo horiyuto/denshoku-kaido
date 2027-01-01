@@ -49,6 +49,19 @@ test('trying a whole sample truck buys only the chosen parts and never touches t
   assert.equal(presetTryOn(st, cfg, new Set(['paint'])).price, 0, 'owned parts are swapped for free');
 });
 
+test('a tractor-head sample never charges for an invisible bed nor takes the player\'s bed off', () => {
+  const st = { money: 300000, config: { ...DEFAULT_CONFIG, cargo: 5, load: 2, boxArt: 3, bodyColor: 4 }, owned: { cargo: [0, 5], load: [0, 2], boxArt: [0, 3], bodyColor: [0, 4] } };
+  const head = presetTryOn(st, { chassis: 9, cargo: 20, paint: 7 });
+  assert.deepEqual(head.rows.map((r) => r.key).sort(), ['chassis', 'paint']);
+  assert.deepEqual([head.config.cargo, head.config.load, head.config.boxArt, head.config.bodyColor], [5, 2, 3, 4]);
+  const chassis = PARTS.find((p) => p.key === 'chassis').options[9].price, paint = PARTS.find((p) => p.key === 'paint').options[7].price;
+  assert.equal(head.price, chassis + paint);
+  // 箱の絵は箱の見本だけ、積荷は積める荷台の見本だけが差として出る
+  const box = presetTryOn(st, { cargo: 1, boxArt: 0, load: 0 });
+  assert.deepEqual(box.rows.map((r) => r.key).sort(), ['bodyColor', 'boxArt', 'cargo']);
+  assert.equal(box.config.load, 2, 'the load the box cannot carry stays owned and equipped');
+});
+
 test('part views follow the ends of a short truck', () => {
   const short = { k: 0.6, length: 3.7, front: -1.85, rear: 1.85, cabFront: -1.7, bodyMid: 0.6, height: 2.1 };
   const bumper = partView('bumper', short), rear = partView('rear', short);

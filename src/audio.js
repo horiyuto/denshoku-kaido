@@ -505,10 +505,10 @@ export class AudioEngine {
     this.hornG.gain.setTargetAtTime(on ? 0.22 : 0, t, on ? 0.015 : 0.05);
   }
 
-  // ガレージでの試し鳴らし（0 = 純正、1 = 3連、2 = 5連）
+  // ガレージでの試し鳴らし（0 = 純正、1・3 = 3連、2 = 5連）
   honk(level) {
     if (!this.canPlay) return;
-    if (level > 0) { this.yankee(level === 1 ? 0 : 1); return; }
+    if (level > 0) { this.yankee(level === 1 || level === 3 ? 0 : 1); return; }
     const t = this.ctx.currentTime;
     this.hornG.gain.setTargetAtTime(0.22, t, 0.015);
     this.hornG.gain.setTargetAtTime(0, t + 0.45, 0.05);

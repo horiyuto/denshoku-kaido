@@ -252,6 +252,10 @@ export function buildSides(ctx) {
           else ctx.B(pm, s * 1.22, y, zc, 0.04, 0.07, len - 0.1);
         }
         for (const z of [z0 + 0.15, zc, z1 - 0.15]) ctx.B(M.darkMetal, s * 1.12, (ys[0] + ys[ys.length - 1]) / 2, z, 0.2, ys[ys.length - 1] - ys[0] + 0.1, 0.05);
+      } else if (sb === 9) {
+        // 細い2本の銀バー：間も下も開いていて、車輪の間から足まわりが覗く
+        for (const y of [0.6, 0.92]) ctx.add(ctx.G.cyl, M.chrome, ctx.rodM([s * 1.22, y, z0 + 0.06], [s * 1.22, y, z1 - 0.06], 0.026));
+        for (const z of [z0 + 0.18, z1 - 0.18]) ctx.B(M.darkMetal, s * 1.13, 0.76, z, 0.18, 0.4, 0.04);
       }
     }
   }
@@ -335,6 +339,9 @@ function buildBox(ctx, cg, info) {
   const F = info.F, R = info.R, B = info.floor, h = cg.h, Tp = B + h, hw = HW;
   const bl = R - F, bz = (F + R) / 2, by = (B + Tp) / 2;
   const art = ctx.art;
+  // 後端傾斜：屋根は Rt で終わり、斜面を下って後ろの面は Tr の高さ
+  const sl = cg.slope || 0, Rt = R - sl, Tr = sl ? Tp - cg.slopeH : Tp, hr = Tr - B;
+  const topL = Rt - F, topZ = (F + Rt) / 2;
   const plainBody = cg.reefer || cg.panel;
   const def = plainBody ? white(ctx)
     : cg.container ? (() => { const m = ctx.solid(0x1d4f9a, 0.3, 0.45); return { side: m, plain: m }; })()
@@ -343,7 +350,7 @@ function buildBox(ctx, cg, info) {
   const bm = bodyMats(ctx, def);
   const trim = ctx.mats.trim;
   const edge = plainBody || cg.container ? bm.plain : trim;
-  const artF = F + 0.22, artR = R - 0.22, artB = B + 0.26;
+  const artF = F + 0.22, artR = sl ? Rt - 0.12 : R - 0.22, artB = B + 0.26;
   const artT = art === 7 ? artB + (h - 0.38) * 0.45 : Tp - 0.12;
   const gate = !plainBody && !cg.container && !cg.chip;
   for (const s of [-1, 1]) {
@@ -357,10 +364,15 @@ function buildBox(ctx, cg, info) {
       ctx.P(lm, s * (hw + 0.006), (artB + artT) / 2, (artF + artR) / 2, artR - artF, artT - artB, 0, rot);
     }
     ctx.P(bm.plain, s * hw, (B + artB) / 2, (artF + artR) / 2, artR - artF, artB - B, 0, rot);
-    for (const [z0, z1] of [[F, artF], [artR, R]]) ctx.P(bm.plain, s * hw, by, (z0 + z1) / 2, z1 - z0, h, 0, rot);
+    for (const [z0, z1] of sl ? [[F, artF]] : [[F, artF], [artR, R]]) ctx.P(bm.plain, s * hw, by, (z0 + z1) / 2, z1 - z0, h, 0, rot);
+    if (sl) ctx.tmp(sideShapeGeo(ctx.THREE, s, s * hw, [[artR, B], [R, B], [R, Tr], [Rt, Tp], [artR, Tp]]), bm.plain);
     // 上枠（丸みのあるレール）と絵の下の帯
-    ctx.B(edge, s * (hw + 0.02), Tp - 0.07, bz, 0.06, 0.14, bl + 0.02);
-    ctx.add(G.cylHi, edge, ctx.mtx(s * hw, Tp - 0.005, bz, 0.1, bl + 0.02, 0.1, PI / 2));
+    ctx.B(edge, s * (hw + 0.02), Tp - 0.07, topZ, 0.06, 0.14, topL + 0.02);
+    ctx.add(G.cylHi, edge, ctx.mtx(s * hw, Tp - 0.005, topZ, 0.1, topL + 0.02, 0.1, PI / 2));
+    if (sl) {
+      ctx.add(G.cylHi, M.chrome, ctx.rodM([s * hw, Tp - 0.005, Rt], [s * hw, Tr - 0.005, R], 0.055));
+      ctx.add(G.cylHi, M.chrome, ctx.rodM([s * (hw + 0.02), Tp - 0.2, Rt - 0.05], [s * (hw + 0.02), Tr - 0.2, R - 0.05], 0.03));
+    }
     ctx.B(edge, s * (hw + 0.03), artB - 0.005, bz, 0.05, 0.045, bl);
     if (gate) {
       // あおり（横の溝と留め具）
@@ -377,7 +389,8 @@ function buildBox(ctx, cg, info) {
       ctx.B(edge, s * (hw + 0.015), B + 0.06, bz, 0.04, 0.12, bl);
     }
     // 角柱
-    for (const z of [F + 0.06, R - 0.06]) ctx.B(edge, s * hw, by, z, cg.container ? 0.16 : 0.1, h, cg.container ? 0.16 : 0.12);
+    ctx.B(edge, s * hw, by, F + 0.06, cg.container ? 0.16 : 0.1, h, cg.container ? 0.16 : 0.12);
+    ctx.B(sl ? M.chrome : edge, s * hw, (B + Tr) / 2, R - 0.06, cg.container ? 0.16 : 0.1, hr, cg.container ? 0.16 : 0.12);
     // 縦リブ（波板）：上半分だけのものもある
     if (cg.rib) {
       const y0 = cg.wave ? B + 0.3 + (h - 0.4) * 0.5 : B + 0.14, y1 = Tp - 0.16;
@@ -408,27 +421,61 @@ function buildBox(ctx, cg, info) {
       ctx.B(edge, 0, y0, F - 0.3, 2 * hw + 0.04, 0.06, 0.64);
     }
   } else {
-    ctx.P(bm.plain === M.chrome ? M.chrome : cg.reefer || cg.panel ? bm.plain : M.aluPlain, 0, Tp, bz, 2 * hw, bl, -PI / 2);
-    ctx.B(edge, 0, Tp + 0.03, bz, 0.16, 0.06, bl);
-    for (let z = F + 0.4; z < R - 0.3; z += 0.62) ctx.B(M.steelWheel, 0, Tp + 0.012, z, 2 * hw - 0.1, 0.024, 0.05);
-    if (cg.hrib) for (const s of [-1, 1]) ctx.B(M.darkMetal, s * (hw - 0.14), Tp + 0.008, bz, 0.02, 0.012, bl - 0.1);
+    const roofM = bm.plain === M.chrome ? M.chrome : cg.reefer || cg.panel ? bm.plain : M.aluPlain;
+    ctx.P(roofM, 0, Tp, topZ, 2 * hw, topL, -PI / 2);
+    ctx.B(edge, 0, Tp + 0.03, topZ, 0.16, 0.06, topL);
+    for (let z = F + 0.4; z < Rt - 0.3; z += 0.62) ctx.B(M.steelWheel, 0, Tp + 0.012, z, 2 * hw - 0.1, 0.024, 0.05);
+    if (cg.hrib) for (const s of [-1, 1]) ctx.B(M.darkMetal, s * (hw - 0.14), Tp + 0.008, topZ, 0.02, 0.012, topL - 0.1);
+    if (sl) {
+      // 後ろの斜面と鏡面の格子枠（斜めに交わる細い棒と太い框）
+      const dh = Tp - Tr, Ls = Math.hypot(sl, dh), ang = Math.atan2(sl, dh);
+      ctx.P(bm.plain, 0, (Tp + Tr) / 2, (Rt + R) / 2, 2 * hw, Ls, -ang);
+      const pt = (x, u, off) => [x, Tr + (u * dh) / Ls + (off * sl) / Ls, R - (u * sl) / Ls + (off * dh) / Ls];
+      const X0 = -hw + 0.08, X1 = hw - 0.08, st = 0.34;
+      for (const d of [1, -1]) {
+        for (let c = X0 - Ls + 0.05; c < X1 + Ls; c += st) {
+          const ta = d > 0 ? Math.max(0, X0 - c) : Math.max(0, c - X1), tb = d > 0 ? Math.min(Ls, X1 - c) : Math.min(Ls, c - X0);
+          if (tb - ta < 0.06) continue;
+          ctx.add(G.cyl, M.chrome, ctx.rodM(pt(c + d * ta, ta, 0.035), pt(c + d * tb, tb, 0.035), 0.016));
+        }
+      }
+      for (const u of [0.02, Ls - 0.02]) ctx.add(G.cylHi, M.chrome, ctx.rodM(pt(-hw, u, 0.03), pt(hw, u, 0.03), 0.045));
+      ctx.add(G.cylHi, M.chrome, ctx.rodM(pt(0, 0, 0.04), pt(0, Ls, 0.04), 0.03));
+    }
   }
   // 箱の前面（キャブの上に見える部分）
   ctx.P(bm.plain, 0, by, F, 2 * hw, h, 0, PI);
   for (const y of [Tp - 0.26, Tp - 0.12]) ctx.B(M.steelWheel, 0, y, F - 0.012, 2 * hw - 0.1, 0.03, 0.024);
   if (!cfg.torii) ctx.B(edge, 0, Tp - 0.04, F - 0.03, 2 * hw + 0.02, 0.1, 0.07);
-  if (cg.reefer) {
-    // 前の冷凍機：キャブの屋根より上は前へ張り出す
-    const um = ctx.solid(0xdcdcd8, 0.25, 0.4), y0 = ctx.C.top + 0.06, y1 = Math.min(Tp - 0.08, y0 + 0.7);
-    if (y1 - y0 > 0.25) {
+  const rf = cfg.reefer || 0;
+  if ((cg.reefer && !rf) || rf === 1 || rf === 3) {
+    // 前の冷凍機：キャブの屋根より上は前へ張り出す。選んだ冷凍機は屋根の上の隙間が狭ければ箱の上端から少し出る屋上型にする
+    const um = rf === 3 ? bm.plain : rf === 1 ? ctx.solid(0xf2f2ee, 0.2, 0.35) : ctx.solid(0xdcdcd8, 0.25, 0.4);
+    let y0 = ctx.C.top + 0.06, y1 = Math.min(Tp - 0.08, y0 + 0.7);
+    if (rf) { y0 = ctx.C.top + 0.04; y1 = Math.min(Tp - 0.06, y0 + 0.7); if (y1 - y0 < 0.4) y1 = y0 + 0.42; }
+    if (y1 - y0 > (rf ? 0.2 : 0.25)) {
       ctx.B(um, 0, (y0 + y1) / 2, F - 0.24, 1.7, y1 - y0, 0.46);
       ctx.P(M.blackPlastic, 0, (y0 + y1) / 2, F - 0.472, 1.4, (y1 - y0) * 0.66, 0, PI);
       for (let y = y0 + 0.08; y < y1 - 0.06; y += 0.07) ctx.B(M.darkMetal, 0, y, F - 0.475, 1.4, 0.02, 0.012);
+      if (rf) for (const s of [-1, 1]) ctx.B(M.darkMetal, s * 0.86, (y0 + y1) / 2, F - 0.24, 0.012, (y1 - y0) * 0.6, 0.3);
     }
     ctx.B(um, 0, B + 1.0, F - 0.05, 1.4, 0.9, 0.1);
+  } else if (rf === 2) {
+    // 床下の冷凍機：車輪の間（燃料タンクより後ろ）に白い箱を吊り、横にルーバーと丸いファン
+    const segs = guardSegments(ctx.L), seg = segs.reduce((a, b) => (b[1] - b[0] > (a ? a[1] - a[0] : 0) ? b : a), null);
+    if (seg && seg[1] - seg[0] > 1.8) {
+      const ul = Math.min(1.5, seg[1] - seg[0] - 0.4), uz = seg[1] - 0.2 - ul / 2, y0 = 0.5, y1 = B - 0.08;
+      const um = ctx.solid(0xf2f2ee, 0.2, 0.35);
+      ctx.B(um, 0, (y0 + y1) / 2, uz, 2.1, y1 - y0, ul);
+      for (const s of [-1, 1]) {
+        for (let y = y0 + 0.1; y < y1 - 0.08; y += 0.08) ctx.B(M.darkMetal, s * 1.052, y, uz - ul * 0.2, 0.008, 0.025, ul * 0.45);
+        ctx.add(G.cylHi, M.blackPlastic, ctx.mtx(s * 1.052, (y0 + y1) / 2, uz + ul * 0.27, 0.36, 0.012, 0.36, 0, 0, PI / 2));
+        ctx.add(G.cyl, M.darkMetal, ctx.mtx(s * 1.056, (y0 + y1) / 2, uz + ul * 0.27, 0.1, 0.012, 0.1, 0, 0, PI / 2));
+      }
+    }
   }
   // 後ろ姿：引っ込んだ観音扉（三面目の大絵）、ヒンジ・ロック棒とハンドル、厚い枠と庇
-  const dW = 2 * (hw - 0.13), dB = B + 0.14, dT = Tp - 0.16, dY = (dB + dT) / 2, dH = dT - dB;
+  const dW = 2 * (hw - 0.13), dB = B + 0.14, dT = Tr - 0.16, dY = (dB + dT) / 2, dH = dT - dB;
   const defaultSkin = !cfg.bodyColor && !plainBody && !cg.container && !cg.chip;
   if (art === 4) {
     ctx.P(M.chrome, 0, dY, R + 0.002, dW, dH);
@@ -444,15 +491,15 @@ function buildBox(ctx, cg, info) {
   } else {
     ctx.P(bm.plain, 0, dY, R + 0.002, dW, dH);
   }
-  const rearTrim = cfg.rear === 2 || cfg.rear === 8 ? M.chrome : edge;
-  for (const s of [-1, 1]) ctx.B(rearTrim, s * (hw - 0.065), by, R + 0.03, 0.13, h, 0.1);
-  ctx.B(rearTrim, 0, Tp - 0.08, R + 0.03, 2 * hw, 0.16, 0.1);
+  const rearTrim = cfg.rear === 2 || cfg.rear === 8 || sl ? M.chrome : edge;
+  for (const s of [-1, 1]) ctx.B(rearTrim, s * (hw - 0.065), (B + Tr) / 2, R + 0.03, 0.13, hr, 0.1);
+  ctx.B(rearTrim, 0, Tr - 0.08, R + 0.03, 2 * hw, 0.16, 0.1);
   ctx.B(rearTrim, 0, B + 0.07, R + 0.03, 2 * hw, 0.14, 0.1);
-  ctx.tmp(tiltX(planSlab([[-hw - 0.03, R - 0.02], [hw + 0.03, R - 0.02], [hw + 0.03, R + 0.12], [hw - 0.03, R + 0.17], [-hw + 0.03, R + 0.17], [-hw - 0.03, R + 0.12]], Tp - 0.005, 0.035, 0.01), 0.1, Tp, R), rearTrim);
+  ctx.tmp(tiltX(planSlab([[-hw - 0.03, R - 0.02], [hw + 0.03, R - 0.02], [hw + 0.03, R + 0.12], [hw - 0.03, R + 0.17], [-hw + 0.03, R + 0.17], [-hw - 0.03, R + 0.12]], Tr - 0.005, 0.035, 0.01), 0.1, Tr, R), rearTrim);
   ctx.B(M.blackPlastic, 0, dY, R + 0.006, 0.014, dH, 0.006);
   for (const x of [-0.022, 0.022]) ctx.B(edge, x, dY, R + 0.012, 0.018, dH, 0.012);
   const rodMat = ctx.chromeOpt ? M.chrome : M.aluPlain;
-  const hy = (f) => B + h * f;
+  const hy = (f) => B + hr * f;
   for (const s of [-1, 1]) {
     for (const f of [0.136, 0.388, 0.64, 0.845]) {
       ctx.B(edge, s * 1.06, hy(f), R + 0.02, 0.12, 0.07, 0.035);
@@ -465,12 +512,21 @@ function buildBox(ctx, cg, info) {
       ctx.add(G.cyl, rodMat, ctx.rodM([x, hy(0.388), R + 0.075], [x - s * 0.2, hy(0.34), R + 0.075], 0.016));
       ctx.B(rodMat, x - s * 0.21, hy(0.34), R + 0.05, 0.04, 0.06, 0.05);
     }
-    ctx.addMarker(s * (hw - 0.065), Tp - 0.12, R + 0.1, ctx.MC.red, { deco: false, base: true });
+    ctx.addMarker(s * (hw - 0.065), Tr - 0.12, R + 0.1, ctx.MC.red, { deco: false, base: true });
   }
   if (cg.container) for (const s of [-1, 1]) for (const y of [B + 0.06, Tp - 0.06]) for (const z of [F + 0.08, R - 0.08]) ctx.B(M.darkMetal, s * (hw - 0.02), y, z, 0.2, 0.14, 0.2);
   info.box = true;
   info.top = Tp;
   info.sideTop = Tp;
+  if (sl) { info.rearTop = Tr; info.topR = Rt; }
+}
+
+// 横から見た輪郭 [[z, y], ...] を、s の側（外向き）に向けた x の位置の板にする
+function sideShapeGeo(THREE, s, x, pts) {
+  const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(s > 0 ? -z : z, y))));
+  g.rotateY(s > 0 ? PI / 2 : -PI / 2);
+  g.translate(x, 0, 0);
+  return g;
 }
 
 // 平ボディ（あおり・シート・幌・クレーン・杭・継ぎ枠・木枠）
@@ -507,15 +563,21 @@ function buildFlat(ctx, cg, info) {
     ctx.B(trim, 0, B + gate + 0.02, R, 2 * hw + 0.02, 0.05, 0.07);
     ctx.B(gm, 0, B + gate / 2, F + 0.02, 2 * hw, gate, 0.05);
   } else {
-    // 高い木枠（茶）：横板と縦の柱
+    // 高い木枠（茶）：横板と縦の柱。後ろにクレーンがあるときは、その手前で枠を閉じる
     const wood = ctx.solid(0x5e3c1e, 0.05, 0.85), dark = ctx.solid(0x2e1c0c, 0.05, 0.9);
+    const Rw = cg.crane === 'grapple' ? R - 1.15 : R, wl = Rw - F, wz = (F + Rw) / 2;
     for (const s of [-1, 1]) {
-      ctx.B(wood, s * (hw - 0.03), B + gate / 2, bz, 0.06, gate, bl);
-      for (let y = B + 0.18; y < B + gate - 0.05; y += 0.18) ctx.B(dark, s * (hw + 0.002), y, bz, 0.01, 0.02, bl - 0.1);
-      for (let z = F + 0.1; z <= R - 0.09; z += (bl - 0.2) / Math.max(1, Math.round(bl / 1.2))) ctx.B(dark, s * (hw + 0.01), B + gate / 2, z, 0.05, gate + 0.04, 0.08);
+      ctx.B(wood, s * (hw - 0.03), B + gate / 2, wz, 0.06, gate, wl);
+      for (let y = B + 0.18; y < B + gate - 0.05; y += 0.18) ctx.B(dark, s * (hw + 0.002), y, wz, 0.01, 0.02, wl - 0.1);
+      for (let z = F + 0.1; z <= Rw - 0.09; z += (wl - 0.2) / Math.max(1, Math.round(wl / 1.2))) ctx.B(dark, s * (hw + 0.01), B + gate / 2, z, 0.05, gate + 0.04, 0.08);
     }
-    ctx.B(wood, 0, B + gate / 2, R - 0.03, 2 * hw, gate, 0.06);
-    for (let y = B + 0.18; y < B + gate - 0.05; y += 0.18) ctx.B(dark, 0, y, R + 0.002, 2 * hw - 0.1, 0.02, 0.01);
+    ctx.B(wood, 0, B + gate / 2, Rw - 0.03, 2 * hw, gate, 0.06);
+    for (let y = B + 0.18; y < B + gate - 0.05; y += 0.18) ctx.B(dark, 0, y, Rw + 0.002, 2 * hw - 0.1, 0.02, 0.01);
+    if (Rw < R) {
+      // クレーンの足元：低いあおりで囲う
+      for (const s of [-1, 1]) ctx.B(gm, s * (hw - 0.02), B + 0.15, (Rw + R) / 2, 0.05, 0.3, R - Rw);
+      ctx.B(gm, 0, B + 0.15, R - 0.02, 2 * hw, 0.3, 0.05);
+    }
     ctx.B(wood, 0, B + gate / 2, F + 0.03, 2 * hw, gate, 0.06);
   }
   let top = B + gate;
@@ -756,33 +818,116 @@ function buildMixer(ctx, cg, info) {
   info.sideTop = B + 0.4;
 }
 
-// 積み荷：軽バン・クーペ・小型ショベル・丸太
+// 積み荷：軽バン・クーペ・小型ショベル・丸太・荷掛けシート
+// 車と重機は小さく映っても見分けられるよう、窓と柱・タイヤとホイール・灯火、アームとバケットまで形にする
 function buildLoad(ctx, cg, info) {
   const ld = ctx.cfg.load || 0;
-  if (!ld || !(cg.kind === 'flat' || cg.kind === 'carrier')) return;
-  const { M, G } = ctx;
+  if (!ld) return;
+  const sheet = ld === 5 || ld === 6;
+  if (sheet ? !(cg.kind === 'dump' || (cg.kind === 'flat' && !cg.tarp && !cg.hood)) : !(cg.kind === 'flat' || cg.kind === 'carrier')) return;
+  const { M, G, THREE } = ctx;
   const y = info.deck ?? info.floor;
-  const z0 = info.F + (cg.crane === 'front' ? 1.2 : 0.3), z1 = info.R - (cg.crane === 'grapple' ? 1.0 : 0.15);
+  const z0 = info.F + (cg.crane === 'front' ? 1.2 : 0.3), z1 = info.R - (cg.crane === 'grapple' ? 1.15 : 0.15);
   const zc = (z0 + z1) / 2;
-  const wheel = (x, z, r) => ctx.add(G.cyl, M.rubber, ctx.mtx(x, y + r, z, r * 2, 0.2, r * 2, 0, 0, PI / 2));
-  if (ld === 1 || ld === 2) {
-    const car = ctx.solid(0xf0f0ec, 0.3, 0.3), L = Math.min(3.6, z1 - z0 - 0.2), sedan = ld === 2;
-    const lz = zc, H = sedan ? 0.62 : 1.05;
-    ctx.B(car, 0, y + 0.25 + H / 2, lz, 1.5, H, L);
-    const cz = sedan ? lz + 0.15 : lz - 0.1, cl = sedan ? L * 0.45 : L * 0.78;
-    ctx.B(car, 0, y + 0.25 + H + (sedan ? 0.2 : 0.42) / 2, cz, 1.36, sedan ? 0.4 : 0.42, cl);
-    ctx.B(M.glassDark, 0, y + 0.25 + H + 0.18, cz, 1.38, 0.24, cl - 0.2);
-    ctx.B(M.glassDark, 0, y + 0.25 + H + 0.16, cz - cl / 2 - 0.005, 1.2, 0.26, 0.02);
-    for (const s of [-1, 1]) for (const z of [lz - L * 0.33, lz + L * 0.33]) wheel(s * 0.66, z, 0.27);
+  // 横から見た輪郭 (z, y) を幅 w で押し出して置く（車の向きは前 = -z）
+  const prof = (pts, w, mat, bevel = 0.04, dx = 0) => {
+    const sh = new THREE.Shape(pts.map(([z, yy]) => new THREE.Vector2(z, yy)));
+    ctx.tmp(extrudeX(sh, w, bevel, 2, 6), mat, ctx.mtx(dx, y, zc));
+  };
+  // 車輪：黒いタイヤ、銀のホイール、中心のハブ
+  const wheel = (x, z, r, rim = M.aluPlain) => {
+    const s = Math.sign(x);
+    ctx.add(G.cylHi, M.rubber, ctx.mtx(x, y + r, zc + z, r * 2, 0.19, r * 2, 0, 0, PI / 2));
+    ctx.add(G.cylHi, rim, ctx.mtx(x + s * 0.1, y + r, zc + z, r * 1.25, 0.012, r * 1.25, 0, 0, PI / 2));
+    ctx.add(G.cyl, M.darkMetal, ctx.mtx(x + s * 0.106, y + r, zc + z, r * 0.4, 0.012, r * 0.4, 0, 0, PI / 2));
+  };
+  // 車体の輪郭の下縁に、車輪のアーチをくり抜く
+  const arches = (zf, zb, yb, ws, ra) => {
+    const sh = [[zf, yb]];
+    for (const wz of ws) {
+      sh.push([wz - ra, yb]);
+      for (let i = 1; i < 8; i++) { const a = PI - (i / 8) * PI; sh.push([wz + Math.cos(a) * ra, yb + Math.sin(a) * ra * 0.9]); }
+      sh.push([wz + ra, yb]);
+    }
+    sh.push([zb, yb]);
+    return sh;
+  };
+  const glass = M.glassDark;
+  if (ld === 1) {
+    // 白い軽バン：短い鼻、立った大きな窓、箱形の背、スライドドアの線
+    const s = Math.min(1, (z1 - z0 - 0.3) / 3.4), car = ctx.solid(0xf2f2ee, 0.35, 0.3);
+    const Z = (v) => v * s, wr = 0.27, wf = Z(-1.08), wb = Z(1.12);
+    prof([...arches(Z(-1.7), Z(1.7), 0.3, [wf, wb], 0.34), [Z(1.7), 1.0], [Z(-1.42), 1.0], [Z(-1.62), 0.86], [Z(-1.7), 0.62]], 1.46, car, 0.06);
+    prof([[Z(-1.42), 0.98], [Z(1.66), 0.98], [Z(1.66), 1.78], [Z(-0.96), 1.78]], 1.38, glass, 0.03);
+    ctx.B(car, 0, y + 1.83, zc + Z(0.36), 1.44, 0.1, Z(2.7));
+    for (const sx of [-1, 1]) {
+      const x = sx * 0.705;
+      ctx.add(G.box, car, ctx.rodM([x, y + 1.0, zc + Z(-1.42)], [x, y + 1.82, zc + Z(-0.96)], 0.04));
+      for (const z of [-0.2, 0.62]) ctx.B(car, x, y + 1.4, zc + Z(z), 0.06, 0.82, 0.12);
+      ctx.B(car, x, y + 1.4, zc + Z(1.63), 0.06, 0.82, 0.1);
+      ctx.B(M.darkMetal, sx * 0.732, y + 0.66, zc + Z(0.06), 0.01, 0.62, 0.02);
+      ctx.B(M.darkMetal, sx * 0.732, y + 0.95, zc + Z(-0.5), 0.02, 0.03, 0.12);
+      ctx.B(ctx.mats.lensWhite, sx * 0.52, y + 0.76, zc + Z(-1.705), 0.3, 0.14, 0.02);
+      ctx.B(ctx.mats.tail, sx * 0.64, y + 0.92, zc + Z(1.705), 0.14, 0.34, 0.02);
+      for (const z of [wf, wb]) wheel(sx * 0.62, z, wr);
+    }
+    ctx.B(M.blackPlastic, 0, y + 0.42, zc + Z(-1.72), 1.46, 0.2, 0.08);
+    ctx.B(M.blackPlastic, 0, y + 0.42, zc + Z(1.72), 1.46, 0.2, 0.08);
+    ctx.B(glass, 0, y + 1.38, zc + Z(1.705), 1.2, 0.62, 0.02);
+  } else if (ld === 2) {
+    // 白いクーペ：長い鼻先、寝た窓、低い屋根から後ろへ流れる背
+    const s = Math.min(1, (z1 - z0 - 0.3) / 4.3), car = ctx.solid(0xf2f2ee, 0.45, 0.25);
+    const Z = (v) => v * s, wr = 0.3, wf = Z(-1.35), wb = Z(1.35);
+    prof([...arches(Z(-2.15), Z(2.15), 0.3, [wf, wb], 0.37), [Z(2.15), 0.8], [Z(1.95), 0.9], [Z(-0.85), 0.9], [Z(-2.0), 0.7], [Z(-2.15), 0.55]], 1.72, car, 0.08);
+    prof([[Z(-0.9), 0.88], [Z(1.8), 0.88], [Z(0.62), 1.3], [Z(-0.08), 1.3]], 1.44, glass, 0.04);
+    ctx.B(car, 0, y + 1.31, zc + Z(0.27), 1.38, 0.05, Z(0.72));
+    for (const sx of [-1, 1]) {
+      ctx.add(G.box, car, ctx.rodM([sx * 0.72, y + 0.9, zc + Z(-0.9)], [sx * 0.69, y + 1.3, zc + Z(-0.08)], 0.035));
+      ctx.add(G.box, car, ctx.rodM([sx * 0.69, y + 1.3, zc + Z(0.62)], [sx * 0.73, y + 0.9, zc + Z(1.8)], 0.05));
+      ctx.B(ctx.mats.lensWhite, sx * 0.6, y + 0.66, zc + Z(-2.1), 0.36, 0.08, 0.1);
+      ctx.B(ctx.mats.tail, sx * 0.58, y + 0.76, zc + Z(2.152), 0.44, 0.1, 0.02);
+      ctx.B(M.darkMetal, sx * 0.862, y + 0.62, zc + Z(-0.1), 0.01, 0.4, 0.02);
+      for (const z of [wf, wb]) wheel(sx * 0.74, z, wr, M.chrome);
+    }
+    ctx.B(M.blackPlastic, 0, y + 0.42, zc + Z(-2.16), 1.6, 0.12, 0.06);
+    ctx.B(M.blackPlastic, 0, y + 0.44, zc + Z(2.16), 1.6, 0.12, 0.06);
   } else if (ld === 3) {
-    const em = ctx.cfg.accent ? ctx.mats.accent : ctx.solid(0x2a7a3a, 0.3, 0.45);
-    for (const s of [-1, 1]) ctx.B(M.darkMetal, s * 0.55, y + 0.2, zc, 0.35, 0.4, 2.0);
-    ctx.B(em, 0, y + 0.62, zc, 1.3, 0.45, 1.5);
-    ctx.B(em, 0.25, y + 1.2, zc + 0.3, 0.75, 0.75, 0.8);
-    ctx.B(M.glassDark, 0.25, y + 1.25, zc - 0.11, 0.62, 0.55, 0.02);
-    ctx.add(G.box, em, ctx.rodM([-0.35, y + 0.9, zc - 0.6], [-0.35, y + 1.75, zc - 1.2], 0.09));
-    ctx.add(G.box, em, ctx.rodM([-0.35, y + 1.75, zc - 1.2], [-0.35, y + 0.75, zc - 1.6], 0.07));
-    ctx.B(M.darkMetal, -0.35, y + 0.6, zc - 1.65, 0.6, 0.35, 0.35);
+    // 小型ショベル：ゴムの履帯と転輪、前の排土板、旋回する上の車体と運転席の窓、後ろの丸いおもり、折った腕とバケット
+    const em = ctx.cfg.accent ? ctx.mats.accent : ctx.solid(0x2a7a3a, 0.3, 0.45), dk = M.darkMetal;
+    const tl = 1.9, tr = 0.22;
+    const track = new THREE.Shape();
+    track.moveTo(-tl / 2 + tr, 0); track.lineTo(tl / 2 - tr, 0);
+    track.absarc(tl / 2 - tr, tr, tr, -PI / 2, PI / 2, false);
+    track.lineTo(-tl / 2 + tr, 2 * tr);
+    track.absarc(-tl / 2 + tr, tr, tr, PI / 2, PI * 1.5, false);
+    for (const sx of [-1, 1]) {
+      ctx.tmp(extrudeX(track, 0.32, 0.03, 2, 8), M.rubber, ctx.mtx(sx * 0.55, y + 0.02, zc + 0.1));
+      for (const z of [-0.5, -0.17, 0.17, 0.5]) ctx.add(G.cyl, dk, ctx.mtx(sx * 0.72, y + 0.13, zc + 0.1 + z, 0.16, 0.02, 0.16, 0, 0, PI / 2));
+      for (const z of [-0.73, 0.73]) ctx.add(G.cylHi, em, ctx.mtx(sx * 0.72, y + 0.24, zc + 0.1 + z, 0.3, 0.02, 0.3, 0, 0, PI / 2));
+    }
+    ctx.B(dk, 0, y + 0.3, zc + 0.1, 0.8, 0.22, 1.3);
+    ctx.B(em, 0, y + 0.22, zc - 1.0, 1.5, 0.34, 0.08);
+    for (const sx of [-1, 1]) ctx.add(G.box, dk, ctx.rodM([sx * 0.4, y + 0.3, zc - 0.55], [sx * 0.4, y + 0.24, zc - 0.96], 0.04));
+    ctx.add(G.cylHi, dk, ctx.mtx(0, y + 0.5, zc + 0.15, 1.0, 0.1, 1.0));
+    ctx.B(em, 0, y + 0.78, zc + 0.15, 1.3, 0.46, 1.2);
+    ctx.add(G.cylHi, em, ctx.mtx(0, y + 0.78, zc + 0.68, 1.3, 0.46, 0.7));
+    // 運転席（左寄り）：窓の箱に柱と屋根
+    const cx = 0.3, cz = zc + 0.05;
+    ctx.B(glass, cx, y + 1.42, cz, 0.62, 0.82, 0.78);
+    ctx.B(em, cx, y + 1.86, cz, 0.68, 0.06, 0.84);
+    for (const sx of [-1, 1]) for (const dz of [-1, 1]) ctx.B(em, cx + sx * 0.31, y + 1.42, cz + dz * 0.39, 0.05, 0.82, 0.05);
+    ctx.B(em, cx, y + 1.08, cz, 0.64, 0.14, 0.8);
+    // 腕：前へ立ち上がるブーム、折り返して下がるアーム、爪の付いたバケット
+    const ax = -0.3, p0 = [ax, y + 0.9, zc - 0.4], p1 = [ax, y + 1.85, zc - 1.2], p2 = [ax, y + 0.75, zc - 1.55];
+    ctx.B(em, ax, y + 0.85, zc - 0.5, 0.3, 0.3, 0.32);
+    ctx.add(G.box, em, ctx.rodM(p0, p1, 0.1));
+    ctx.add(G.box, em, ctx.rodM(p1, p2, 0.075));
+    ctx.add(G.cyl, M.chrome, ctx.rodM([ax + 0.11, y + 0.82, zc - 0.5], [ax + 0.11, y + 1.6, zc - 1.05], 0.03));
+    ctx.add(G.cyl, M.chrome, ctx.rodM([ax - 0.11, y + 1.88, zc - 1.05], [ax - 0.11, y + 1.0, zc - 1.5], 0.025));
+    const bk = new THREE.Shape();
+    bk.moveTo(0.02, 0.3); bk.lineTo(0.2, 0.18); bk.quadraticCurveTo(0.24, -0.08, 0.04, -0.16); bk.lineTo(-0.22, -0.12); bk.lineTo(-0.02, 0.04); bk.closePath();
+    ctx.tmp(extrudeX(bk, 0.5, 0.02, 1, 6), dk, ctx.mtx(ax, p2[1] - 0.12, p2[2] - 0.05));
+    for (let i = 0; i < 4; i++) ctx.B(M.aluPlain, ax - 0.18 + i * 0.12, p2[1] - 0.26, p2[2] - 0.29, 0.05, 0.04, 0.1);
   } else if (ld === 4) {
     // 丸太：杭の間に三段に積む（木口は明るく）
     const bark = ctx.solid(0x4a3220, 0.02, 0.95), cut = ctx.solid(0xc8a070, 0.02, 0.85);
@@ -796,9 +941,23 @@ function buildLoad(ctx, cg, info) {
       }
       yy += 0.36;
     });
+  } else if (sheet) {
+    // 荷掛けシート：荷台の上面を少し盛り上げて覆い、縁を垂らして白いロープで留める
+    const sm = ld === 5 ? ctx.solid(0x9a9fa6, 0.02, 0.95) : ctx.solid(0x2f6b3c, 0.02, 0.92), rope = ctx.solid(0xe8e4d8, 0, 0.8);
+    const top = info.sideTop ?? info.top, zf = (cg.hook ? info.F + 0.9 : info.F) + 0.1, zr = info.R - 0.05;
+    const len = zr - zf, zs = (zf + zr) / 2, hw = HW;
+    ctx.add(G.cylHi, sm, ctx.mtx(0, top - 0.02, zs, 2 * hw + 0.12, len, 0.64, PI / 2));
+    for (const sx of [-1, 1]) ctx.B(sm, sx * (hw + 0.06), top - 0.1, zs, 0.025, 0.22, len);
+    ctx.B(sm, 0, top - 0.1, zr + 0.04, 2 * hw + 0.12, 0.22, 0.025);
+    const n = Math.max(2, Math.round(len / 0.9));
+    for (let i = 0; i <= n; i++) {
+      const z = zf + 0.12 + (i / n) * (len - 0.24);
+      ctx.add(G.cylHi, rope, ctx.mtx(0, top - 0.02, z, 2 * hw + 0.15, 0.025, 0.67, PI / 2));
+      for (const sx of [-1, 1]) ctx.B(rope, sx * (hw + 0.078), top - 0.28, z, 0.018, 0.36, 0.018);
+    }
+    info.top = Math.max(info.top, top + 0.32);
   }
 }
-
 // ---- 後ろ姿：テール台・突入防止バー・テール（純正・多連丸・角・表紙型など）・ナンバー ----
 export function buildRear(ctx, info) {
   const { M, G, cfg } = ctx;
@@ -881,7 +1040,7 @@ export function buildRear(ctx, info) {
     ctx.B(M.chrome, 0, y - 0.26, Rz - 0.06, 1.3, 0.24, 0.08);
     ctx.P(rm, 0, y - 0.26, Rz - 0.018, 1.2, 0.19);
     for (let k = 0; k < 10; k++) {
-      if (info.box) ctx.addMarker(-1.1 + k * 0.245, info.top - 0.24, Rz + 0.07, k % 2 ? ctx.MC.lav : ctx.MC.white, { phase: k / 10, rim: 'z', sz: 0.85 });
+      if (info.box) ctx.addMarker(-1.1 + k * 0.245, (info.rearTop ?? info.top) - 0.24, Rz + 0.07, k % 2 ? ctx.MC.lav : ctx.MC.white, { phase: k / 10, rim: 'z', sz: 0.85 });
       ctx.addMarker(-1.1 + k * 0.245, y - 0.45, Rz - 0.1, ctx.MC.amber, { phase: k / 10 + 0.5, rim: 'z', sz: 0.75 });
     }
   }
@@ -895,6 +1054,8 @@ export function buildBodyMarkers(ctx, info) {
   const ml = cfg.markers || 0;
   const F = info.kind === 'none' ? ctx.L.cabBack + 0.3 : info.F, R = info.kind === 'none' ? info.rearZ - 0.3 : info.R;
   const B = info.floor, hw = HW + 0.06, top = info.box ? info.top : info.sideTop ?? B;
+  // 後端傾斜の箱は、屋根の線は斜面の手前まで、後ろの縦の線は低い後ろの面まで
+  const rTop = info.rearTop ?? top, tR = info.topR ?? R;
   const sb = cfg.sideBumper || 0;
   const zs = [];
   for (let z = F + 0.25; z < R - 0.1; z += ml >= 2 ? 0.42 : 0.5) zs.push(z);
@@ -915,9 +1076,9 @@ export function buildBodyMarkers(ctx, info) {
       if (ml === 3 && top > B + 0.5) {
         for (let y = B + 0.25; y < top - 0.1; y += 0.32) {
           ctx.addMarker(x, y, F + 0.03, MC.mint, { phase: y / 4, sz: 0.8 });
-          ctx.addMarker(x, y, R - 0.03, MC.red, { phase: y / 4 + 0.5, sz: 0.8 });
+          if (y < rTop - 0.1) ctx.addMarker(x, y, R - 0.03, MC.red, { phase: y / 4 + 0.5, sz: 0.8 });
         }
-        zs.forEach((z, k) => ctx.addMarker(x, top - 0.04, z, MC.mint, { phase: k / zs.length + 0.6, sz: 0.8 }));
+        zs.forEach((z, k) => { if (z < tR - 0.1) ctx.addMarker(x, top - 0.04, z, MC.mint, { phase: k / zs.length + 0.6, sz: 0.8 }); });
       }
     } else if (ml === 4) {
       // 赤い菱形の側灯（鏡面の菱の台座）
@@ -931,10 +1092,15 @@ export function buildBodyMarkers(ctx, info) {
       // 箱の輪郭（桃／緑）を光の線で縁取る
       const lc = ml === 5 ? ctx.LC.pink : ctx.LC.mint, gm = ctx.glowMat(lc, 2.6);
       const yT = top - 0.03;
-      ctx.B(gm, x - s * 0.02, yT, (F + R) / 2, 0.03, 0.035, R - F);
+      ctx.B(gm, x - s * 0.02, yT, (F + tR) / 2, 0.03, 0.035, tR - F);
       if (ml === 6) ctx.B(gm, x - s * 0.02, B + 0.02, (F + R) / 2, 0.03, 0.035, R - F);
-      if (top > B + 0.5) for (const z of [F + 0.02, R - 0.02]) ctx.B(gm, x - s * 0.02, (B + yT) / 2, z, 0.03, yT - B, 0.035);
-      for (let z = F + 0.8; z < R - 0.4; z += 2.2) ctx.panelGlow(x + s * 0.06, yT, z, lc, 0.8);
+      if (top > B + 0.5) {
+        ctx.B(gm, x - s * 0.02, (B + yT) / 2, F + 0.02, 0.03, yT - B, 0.035);
+        const yR = rTop - 0.03;
+        ctx.B(gm, x - s * 0.02, (B + yR) / 2, R - 0.02, 0.03, yR - B, 0.035);
+        if (tR < R) ctx.add(ctx.G.cyl, gm, ctx.rodM([x - s * 0.02, yT, tR], [x - s * 0.02, yR, R - 0.02], 0.018));
+      }
+      for (let z = F + 0.8; z < tR - 0.4; z += 2.2) ctx.panelGlow(x + s * 0.06, yT, z, lc, 0.8);
     } else if (ml === 7) {
       zs.filter((_, k) => k % 2 === 0).forEach((z, k) => ctx.addMarker(x, B - 0.1, z, MC.blue, { phase: k / zs.length, rim: 'x', sz: 0.95 }));
     }

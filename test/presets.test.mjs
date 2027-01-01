@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PARTS, RIVALS } from '../src/data.js';
-import { PRESETS, RIVAL_FIRST, rivalPresetId, rivalWithPreset } from '../src/presets.js';
+import { PRESETS, PRESET_FILTERS, RIVAL_FIRST, presetSpec, rivalPresetId, rivalWithPreset } from '../src/presets.js';
 import { vehicleLayout, CHASSIS } from '../src/vehicleSpec.js';
 
 test('every sample truck is built only from existing parts and no two are the same', () => {
@@ -16,6 +16,16 @@ test('every sample truck is built only from existing parts and no two are the sa
     seen.set(sig, p.id);
   }
   assert.equal(new Set(PRESETS.map((p) => p.id)).size, PRESETS.length);
+});
+
+test('tractor-head samples are shown and filtered as heads without a bed', () => {
+  const heads = PRESETS.filter((p) => CHASSIS[p.cfg.chassis || 0].tractor && !CHASSIS[p.cfg.chassis || 0].trailer);
+  assert.ok(heads.length >= 6);
+  const box = PRESET_FILTERS.find((f) => f.key === 'box');
+  for (const p of heads) {
+    assert.match(presetSpec(p), /単体（荷台なし）/);
+    assert.ok(!box.test(p), `${p.id} is not a box truck`);
+  }
 });
 
 test('rivals drive seven different sample trucks on the first lap and others later, always the same per lap', () => {

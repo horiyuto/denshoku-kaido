@@ -3,8 +3,7 @@ import { yen, fmtClock } from './hud.js';
 import { YEN_PER_BP, formatBP, cargoLamps, SPLITS, SPLIT_BP } from './battle.js';
 import { DEFAULT_RADIO, RADIO_TRACKS } from './radio.js';
 import { tryOnInfo, presetTryOn, stepOption, freeArea } from './tryon.js';
-import { PRESETS, PRESET_FILTERS, presetById } from './presets.js';
-import { CHASSIS, CARGO_TYPES } from './vehicleSpec.js';
+import { PRESETS, PRESET_FILTERS, presetById, presetSpec } from './presets.js';
 
 const h = (tag, cls, parent, html) => {
   const e = document.createElement(tag);
@@ -141,7 +140,7 @@ export class Menus {
     const shown = () => PRESETS.filter((PRESET_FILTERS.find((f) => f.key === filter) || PRESET_FILTERS[0]).test);
     const curPart = () => partsOf(group)[tab];
     const area = () => onArea(freeArea(innerWidth, innerHeight, (trial || ptrial ? card : panel).getBoundingClientRect()));
-    const spec = (p) => `${CHASSIS[p.cfg.chassis || 0].name}・${CARGO_TYPES[p.cfg.cargo || 0].name}`;
+    const spec = presetSpec;
     const rerender = () => {
       const deco = decoScore(state.config);
       head.innerHTML = `<div class="g-title">ガレージ・${classic ? '街道勝負' : '配送'}</div>

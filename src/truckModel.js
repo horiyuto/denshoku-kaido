@@ -246,7 +246,7 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
   const panelGlows = [];
   const panelGlow = (x, y, z, col, size = 0.8) => { xp(x, y, z); panelGlows.push({ x: _w.x, y: _w.y, z: _w.z, col, size: size * XS, kind: 'panel' }); };
   const lamps = [];
-  const addLamp = (x, y, z, kind) => { xp(x, y, z); lamps.push({ x: _w.x, y: _w.y, z: _w.z, kind }); };
+  const addLamp = (x, y, z, kind, fc) => { xp(x, y, z); lamps.push({ x: _w.x, y: _w.y, z: _w.z, kind, fc }); };
 
   const solids = new Map();
   const solid = (hex, metal = 0.3, rough = 0.4) => {
@@ -390,6 +390,15 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
     bag.add(G.hexFrame, trimMat, mtx(0, 0, FZ - 0.08));
     for (let i = 0; i < 6; i++) B(chromeOpt ? M.chrome : M.darkMetal, 0, 1.4 + i * 0.1, FZ - 0.05, 1.5 - Math.abs(i - 2.5) * 0.18, 0.03, 0.05);
     if (faceLit) for (const x of [-0.5, 0, 0.5]) panelGlow(x, 1.64, FZ - 0.12, LC.white, 0.8);
+  } else if (gr === 7) {
+    // 純正に近い黒い横長グリル：灯体の間を黒い横桟で埋め、上に細い黒の帯
+    const hwG = 0.6, y0 = 1.3, y1 = 1.8, yc = (y0 + y1) / 2;
+    B(M.blackPlastic, 0, yc, FZ - 0.012, 2 * hwG, y1 - y0, 0.024);
+    if (faceLit) Pl(lampMat(assets.tex.lampRound, LC.white, 1.5), 0, yc, FZ - 0.026, 2 * hwG - 0.06, y1 - y0 - 0.06, 0, PI);
+    for (let i = 1; i <= 5; i++) B(M.darkMetal, 0, y0 + (i / 6) * (y1 - y0), FZ - 0.04, 2 * hwG - 0.04, 0.032, 0.03);
+    for (const s of [-1, 1]) B(M.blackPlastic, s * (hwG + 0.01), yc, FZ - 0.035, 0.04, y1 - y0 + 0.04, 0.05);
+    B(M.blackPlastic, 0, 1.9, FZ - 0.02, 2.0, 0.07, 0.03);
+    if (faceLit) for (const x of [-0.35, 0.35]) panelGlow(x, yc, FZ - 0.1, LC.white, 0.7);
   }
   // 灯体：角目・丸4灯・縦角目・小角目・幅広角目
   const hd = cfg.head || 0;
@@ -496,6 +505,9 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
         for (let i = 0; i < 3; i++) sp(s, 1.78, -4.35 + i * 0.2, 0.62, 0.05, am, -s * 0.9);
       } else if (lv === 4) {
         for (let i = 0; i < 5; i++) sp(s, 1.66, -5.55 + i * 0.36, 0.86, 0.1, am, s * 0.9);
+      } else if (lv === 12) {
+        const red = solid(0xb00c12, 0.3, 0.32), blue = solid(0x1a4cb8, 0.3, 0.32);
+        for (let i = 0; i < 6; i++) sp(s, 1.66, -5.6 + i * 0.3, 0.9, 0.11, i % 2 ? blue : red, s * 0.9);
       } else if (lv === 5) {
         bag.add(G.zigBand, am, mtx(s * (CAB.hw + 0.004), 1.2, zc, cl, 0.3, 1, 0, s * PI / 2));
       } else if (lv === 6) {
@@ -786,12 +798,19 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
     }
     bumperFront = F; plateY = 0.6; plateZ = -6.9;
   } else if (bl === 5) {
-    // 黒い角型に白い横長の窓
-    const bk = solid(0x0c0c0e, 0.55, 0.28);
-    const F = squareBumper(bk, bk, LC.white, false);
-    for (const s of [-1, 1]) B(bk, s * 1.285, 1.24, -6.1, 0.06, 0.32, 0.3);
-    B(M.chrome, 0, 0.42, F - 0.01, 2.42, 0.025, 0.04);
-    bumperFront = -6.27;
+    // 純正に近い黒塗りの角型：薄い板に白い横長の窓を埋め、袖は小さく、下に細い段
+    const bk = solid(0x111114, 0.25, 0.5), F = -6.2;
+    const P = [[-1.26, -5.93], [1.26, -5.93], [1.26, -6.13], [1.2, F], [-1.2, F], [-1.26, -6.13]];
+    addTmp(planSlab(P, 0.56, 0.46, 0.025), bk);
+    addTmp(planSlab(P.map(([x, z]) => [x * 0.96, z === F ? z + 0.03 : z]), 0.5, 0.07, 0.012), M.blackPlastic);
+    B(M.blackPlastic, 0, 0.9, F - 0.004, 2.3, 0.022, 0.008);
+    for (const s of [-1, 1]) {
+      B(M.blackPlastic, s * 0.8, 0.76, F - 0.003, 0.66, 0.17, 0.008);
+      bag.add(cellTmp(0.6, 0.12, 0.08), lampMat(assets.tex.lampSq, LC.white, 1.5), mtx(s * 0.8, 0.76, F - 0.009, 1, 1, 1, 0, PI));
+      panelGlow(s * 0.8, 0.76, F - 0.06, LC.white, 0.7);
+      B(bk, s * 1.24, 1.08, -6.08, 0.05, 0.12, 0.22);
+    }
+    bumperFront = F - 0.01; plateY = 0.76; plateZ = F - 0.012;
   } else if (bl === 7) {
     // 欧州：車体色の面一のバンパー、丸い霧灯と足掛け
     const P = [[-1.26, -5.93], [1.26, -5.93], [1.26, -6.04], [1.18, -6.13], [-1.18, -6.13], [-1.26, -6.04]];
@@ -807,6 +826,24 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
     bumperFront = -6.14; plateY = 0.86; plateZ = -6.145;
   }
   bag.add(G.plane, plateMat, mtx(0, plateY, plateZ, 0.44, 0.22, 1, 0, PI));
+
+  // ---- フォグランプ：バンパーの下に吊った丸い霧灯（橙／黄）----
+  const fg = cfg.fog || 0;
+  const fogCol = fg === 1 ? [6, 2.1, 0.12] : fg === 2 ? [6, 4.9, 0.35] : null;
+  const fogCMat = fogCol ? ownM(new THREE.MeshBasicMaterial({ color: new THREE.Color(...fogCol).multiplyScalar(0.12) })) : null;
+  if (fogCol) {
+    // バンパーごとの下端の高さと、霧灯を吊る位置の前端
+    const FOGS = { 0: [0.62, -6.16], 8: [0.62, -6.16], 1: [0.48, -6.2], 3: [0.38, -6.98], 4: [0.36, -7.0], 5: [0.56, -6.2], 7: [0.46, -6.13] };
+    const [yb, fz] = FOGS[bl] || [0.4, -6.25];
+    const x = bl === 4 ? 0.42 : 0.6, y = yb - 0.13;
+    for (const s of [-1, 1]) {
+      B(M.darkMetal, s * x, (y + yb) / 2 + 0.02, fz + 0.06, 0.04, yb - y + 0.04, 0.04);
+      bag.add(G.cylHi, M.blackPlastic, mtx(s * x, y, fz + 0.03, 0.22, 0.1, 0.22, PI / 2));
+      bag.add(G.bezel, M.chrome, mtx(s * x, y, fz - 0.02, 0.21, 0.21, 0.2));
+      bag.add(G.lens, fogCMat, mtx(s * x, y, fz - 0.025, 0.18, 0.18, 0.02));
+      addLamp(s * x, y, fz - 0.1, 'fog', fogCol);
+    }
+  }
 
   // ---- バイザー（シートキャリアよりさらに前へ飛び出す、独立した平らな庇）----
   xf('visor');
@@ -1010,10 +1047,11 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
   }
 
   // ---- ヤンキーホーン（シートキャリアや行灯があればその上に載せる）----
-  const nh = cfg.horn === 1 ? 3 : cfg.horn === 2 ? 5 : 0;
+  const nh = cfg.horn === 1 || cfg.horn === 3 ? 3 : cfg.horn === 2 ? 5 : 0;
+  const hornMat = cfg.horn === 3 ? solid(0xc0141c, 0.45, 0.3) : M.chrome;
   for (let i = 0; i < nh; i++) {
     const len = 0.45 + i * 0.12, x = (i - (nh - 1) / 2) * 0.17;
-    bag.add(G.cone, M.chrome, mtx(x, carrier ? roofTop + 0.02 : an === 3 ? 3.47 : 3.47, carrier ? -5.1 : an === 3 ? -4.9 : -4.7, 0.13 + i * 0.015, len, 0.13 + i * 0.015, PI / 2));
+    bag.add(G.cone, hornMat, mtx(x, carrier ? roofTop + 0.02 : an === 3 ? 3.47 : 3.47, carrier ? -5.1 : an === 3 ? -4.9 : -4.7, 0.13 + i * 0.015, len, 0.13 + i * 0.015, PI / 2));
   }
 
   // ---- 全長・中心・影 ----
@@ -1107,6 +1145,7 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
   const haloPos = new Float32Array(nGlow * 3), haloCol = new Float32Array(nGlow * 3), haloSize = new Float32Array(nGlow);
   const haloOf = new Int32Array(markers.length).fill(-1);
   const LAMP_SIZE = { head: 1.5, tail: 0.75, fog: 1.0 };
+  const FOG_W = [6, 4.6, 1.2];
   glowSrc.forEach((g, j) => {
     let ox = 0, oy = 0, oz = 0;
     if (g.kind === 'panel') { /* 位置は呼び出し側で面の外へ出してある */ }
@@ -1252,6 +1291,7 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
       const hb = lightsOn ? (st.highBeam ? 9 : 5) : 0.15;
       headMat.color.setRGB(hb, hb * 0.96, hb * 0.87);
       fogMat.color.setRGB(lightsOn && deco ? 6 : 0.2, lightsOn && deco ? 4.6 : 0.15, lightsOn && deco ? 1.2 : 0.02);
+      if (fogCMat) { const fk = lightsOn && deco ? 1 : 0.12; fogCMat.color.setRGB(fogCol[0] * fk, fogCol[1] * fk, fogCol[2] * fk); }
       const tl = (lightsOn ? 0.9 : 0.05) + brake * 4.5 + (st.reverse ? 1 : 0);
       tailMat.color.setRGB(tl * 1.0, tl * 0.04, tl * 0.02);
       for (const Ls of lights) Ls.intensity = lightsOn ? (st.highBeam ? 1300 : 750) : 0;
@@ -1274,7 +1314,7 @@ export function buildDecoTruck(cfg0, assets, { name = '北斗丸', spot = false,
           if (kind === 'panel') { const c = glowSrc[j].col, f = deco ? 2.6 * panelK : 0; setGlow(j, c[0] * f, c[1] * f, c[2] * f, hk); }
           else if (kind === 'head') { const h = lightsOn ? (st.highBeam ? 0.9 : 0.55) : 0; setGlow(j, h, h * 0.96, h * 0.88, 1); }
           else if (kind === 'tail') setGlow(j, tl * 1.4, tl * 0.06, tl * 0.03, 0.3);
-          else { const f = lightsOn && deco ? 1 : 0; setGlow(j, 6 * f, 4.6 * f, 1.2 * f, 0.14); }
+          else { const f = lightsOn && deco ? 1 : 0, c = glowSrc[j].fc || FOG_W; setGlow(j, c[0] * f, c[1] * f, c[2] * f, 0.14); }
         }
       }
       const chase = ml === 3 || bl === 3;
